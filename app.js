@@ -2125,7 +2125,8 @@
 
     function renderBreakdownChart(ChartCtor, canvas, res, palette) {
       if (!canvas) return;
-      const nettoData = [Math.round(res.av.nettoEndkapital), Math.round(res.etf.nettoEndkapital)];
+      const avNettoData = [Math.round(res.av.nettoEndkapital), null];
+      const etfNettoData = [null, Math.round(res.etf.nettoEndkapital)];
       const taxData = [
         Math.round(res.av.steuerBeiRenteneintritt),
         Math.round(res.etf.steuerBeiRenteneintritt),
@@ -2142,9 +2143,18 @@
             labels: ['AV-Depot (2027)', 'Privates ETF-Depot'],
             datasets: [
               {
-                label: 'Verbleibendes Netto-Endkapital',
-                data: nettoData,
-                backgroundColor: [palette.av, palette.etf],
+                label: 'Netto AV-Depot',
+                data: avNettoData,
+                backgroundColor: palette.av,
+                stack: 'capital',
+                borderRadius: { bottomLeft: 6, bottomRight: 6 },
+                maxBarThickness: 68,
+              },
+              {
+                label: 'Netto ETF-Depot',
+                data: etfNettoData,
+                backgroundColor: palette.etf,
+                stack: 'capital',
                 borderRadius: { bottomLeft: 6, bottomRight: 6 },
                 maxBarThickness: 68,
               },
@@ -2152,6 +2162,7 @@
                 label: 'Steuerlast im Alter',
                 data: taxData,
                 backgroundColor: hexToRgba(palette.tax, 0.78),
+                stack: 'capital',
                 borderRadius: { topLeft: 6, topRight: 6 },
                 maxBarThickness: 68,
               },
@@ -2180,10 +2191,11 @@
                 borderColor: palette.grid,
                 borderWidth: 1,
                 padding: 10,
+                filter: (item) => item.raw !== null,
                 callbacks: {
                   label: (ctx) => ` ${ctx.dataset.label}: ${fmtEur(ctx.parsed.y)}`,
                   footer: (items) => {
-                    const total = items.reduce((acc, item) => acc + item.parsed.y, 0);
+                    const total = items.reduce((acc, item) => acc + (item.parsed.y || 0), 0);
                     return `Brutto-Endkapital: ${fmtEur(total)}`;
                   },
                 },
@@ -2209,10 +2221,12 @@
           },
         });
       } else {
-        breakdownChart.data.datasets[0].data = nettoData;
-        breakdownChart.data.datasets[0].backgroundColor = [palette.av, palette.etf];
-        breakdownChart.data.datasets[1].data = taxData;
-        breakdownChart.data.datasets[1].backgroundColor = hexToRgba(palette.tax, 0.78);
+        breakdownChart.data.datasets[0].data = avNettoData;
+        breakdownChart.data.datasets[0].backgroundColor = palette.av;
+        breakdownChart.data.datasets[1].data = etfNettoData;
+        breakdownChart.data.datasets[1].backgroundColor = palette.etf;
+        breakdownChart.data.datasets[2].data = taxData;
+        breakdownChart.data.datasets[2].backgroundColor = hexToRgba(palette.tax, 0.78);
 
         breakdownChart.options.plugins.legend.labels.color = palette.text;
         breakdownChart.options.plugins.tooltip.backgroundColor = palette.surface;
