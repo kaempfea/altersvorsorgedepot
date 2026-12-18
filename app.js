@@ -67,6 +67,7 @@
     // D. Privates ETF-Depot (Vergleichsszenario, thesaurierend)
     vergleichsmodus: 'netto', // 'netto' | 'brutto'
     kostenEtf: 0.2,
+    abgeltungsteuerAuto: true,
     abgeltungsteuer: 26.375,
     teilfreistellung: 30,
     steuerDragAuto: true,
@@ -168,6 +169,20 @@
     if (!kirchensteuerPflicht) return 0;
     const bl = BUNDESLAENDER[bundesland] || BUNDESLAENDER.NW;
     return bl.kist;
+  }
+
+  /**
+   * Gesetzliche Abgeltungsteuer inkl. Soli und ggf. Kirchensteuer nach § 32d Abs. 1 EStG:
+   * Formel mit Sonderausgaben-Minderung: e = 1 / (4 + k), Gesamt = e * (1 + 0,055 + k)
+   * - ohne KiSt: 26,375 %
+   * - 8 % KiSt (BY/BW): 27,819 % (~27,82 %)
+   * - 9 % KiSt (übrige Länder): 27,995 % (~28,00 %)
+   */
+  function getAbgeltungsteuerRate(bundesland, kirchensteuerPflicht) {
+    const k = getKirchensteuerRate(bundesland, kirchensteuerPflicht) / 100;
+    const e = 1 / (4 + k);
+    const totalPct = e * (1 + 0.055 + k) * 100;
+    return Math.round(totalPct * 1000) / 1000;
   }
 
   /**
@@ -508,6 +523,19 @@
     }
     if (out.grenzsteuerHeuteAuto) {
       out.grenzsteuerHeute = estimateGrenzsteuerHeute2026(out).rate;
+    }
+
+    // Automatische Abgeltungsteuer inkl. Soli & ggf. KiSt (§ 32d Abs. 1 EStG)
+    // Muss vor der Vorabpauschale berechnet werden, da diese die Abgeltungsteuer nutzt
+    if (raw.abgeltungsteuerAuto !== undefined) {
+      out.abgeltungsteuerAuto = parseBooleanFlag(raw.abgeltungsteuerAuto, true);
+    } else if (raw.abgeltungsteuer !== undefined) {
+      out.abgeltungsteuerAuto = false;
+    } else {
+      out.abgeltungsteuerAuto = true;
+    }
+    if (out.abgeltungsteuerAuto) {
+      out.abgeltungsteuer = getAbgeltungsteuerRate(out.bundesland, out.kirchensteuerPflicht);
     }
 
     // Dynamische Vorabpauschale für thesaurierende ETFs (sofern nicht manuell überschrieben)
@@ -918,6 +946,7 @@
       if (key === 'kirchensteuerHeute') continue;
       if (key === 'soliHeute' && state.soliAuto) continue;
       if (key === 'grenzsteuerHeute' && state.grenzsteuerHeuteAuto) continue;
+      if (key === 'abgeltungsteuer' && state.abgeltungsteuerAuto) continue;
       if (key === 'steuerDrag' && state.steuerDragAuto) continue;
       if (key === 'grenzsteuerAlter' && state.grenzsteuerAlterAuto) continue;
       if (state[key] !== DEFAULTS[key]) {
@@ -987,7 +1016,6 @@
     'zulageStufe1',
     'zulageStufe2',
     'kinderzulageProKind',
-    'abgeltungsteuer',
     'teilfreistellung',
   ]);
 
@@ -1034,7 +1062,7 @@
     kirchensteuerPflicht: {
       title: 'Kirchensteuerpflichtig',
       badge: 'Auto nach Bundesland',
-      text: 'Wenn aktiv, wird automatisch der gesetzliche Kirchensteuersatz deines Bundeslandes angewendet (8 % in BY/BW, 9 % in allen anderen Ländern). Erhöht die steuerliche Entlastung beim Sonderausgabenabzug.',
+      text: 'Wenn aktiv, gilt automatisch der Kirchensteuersatz deines Bundeslandes (8 % BY/BW, 9 % übrige Länder): erhöht sowohl die Steuererstattung beim AV-Depot (Sonderausgabenabzug) als auch die Abgeltungsteuer beim ETF-Depot (27,82 % bzw. 28,00 % statt 26,375 %).',
     },
     soliHeute: {
       title: 'Solidaritätszuschlag heute (automatisch)',
@@ -1087,9 +1115,9 @@
       text: 'Jährliche Gesamtkostenquote des privaten ETFs. Voreingestellt sind 0,20 % p.a. (iShares Core MSCI World, ISIN IE00B4L5Y983) — flexibel veränderbar, z. B. 0,12 % (Xtrackers/SPDR) oder 0,06 % (Amundi/UBS).',
     },
     abgeltungsteuer: {
-      title: 'Abgeltungsteuer inkl. Soli',
+      title: 'Abgeltungsteuer inkl. Soli & ggf. KiSt',
       badge: 'Gesetzlich (§ 32d EStG)',
-      text: 'In Deutschland gesetzlich pauschal auf 25 % Kapitalertragsteuer plus 5,5 % Solidaritätszuschlag = 26,375 % festgelegt (ohne Kirchensteuer). Fällt ausschließlich auf realisierte Gewinne und Ausschüttungen an.',
+      text: 'Automatisch nach § 32d Abs. 1 EStG: 26,375 % ohne Kirchensteuer (25 % KESt + 5,5 % Soli), 27,82 % bei 8 % KiSt (Bayern/Baden-Württemberg) bzw. 28,00 % bei 9 % KiSt (übrige Bundesländer) inkl. gesetzlicher Sonderausgaben-Minderung. Über „Gesetzliche entsperren“ bei Bedarf manuell anpassbar.',
     },
     teilfreistellung: {
       title: 'ETF-Teilfreistellung',
@@ -1183,7 +1211,9 @@
 
     // Prüfen, ob gesetzliche Werte per URL/Speicher gezielt abweichen (dann entsperrt starten)
     let statutoryLocked =
-      state.soliAuto && !STATUTORY_KEYS.some((key) => state[key] !== DEFAULTS[key]);
+      state.soliAuto &&
+      state.abgeltungsteuerAuto &&
+      !STATUTORY_KEYS.some((key) => state[key] !== DEFAULTS[key]);
 
     // Theme initialisieren
     initTheme();
@@ -1256,8 +1286,9 @@
       toggleStatutoryBtn.addEventListener('click', () => {
         statutoryLocked = !statutoryLocked;
         state.soliAuto = statutoryLocked;
+        state.abgeltungsteuerAuto = statutoryLocked;
         if (statutoryLocked) {
-          // Beim erneuten Sperren gesetzliche Standardwerte & Auto-Soli wiederherstellen
+          // Beim erneuten Sperren gesetzliche Standardwerte & Auto-Steuersätze wiederherstellen
           STATUTORY_KEYS.forEach((key) => {
             state[key] = DEFAULTS[key];
           });
@@ -1303,6 +1334,18 @@
         persistState(state);
         render(calculateScenario(state));
         showToast('Grenzsteuersatz im Alter wieder automatisch berechnet');
+      });
+    }
+
+    // Button: Eigenbeitrag auf max. förderfähige 150 €/Monat zurücksetzen
+    const eigenbeitragCapBtn = document.getElementById('btn-eigenbeitrag-cap');
+    if (eigenbeitragCapBtn) {
+      eigenbeitragCapBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, eigenbeitragMonat: 150 });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Eigenbeitrag auf Fördermaximum (150 €/Monat) gesetzt');
       });
     }
 
@@ -1600,6 +1643,7 @@
         changedKey === 'grenzsteuerAlter' || changedKey === 'grenzsteuerAlter_range';
       const raw = {
         soliAuto: statutoryLocked,
+        abgeltungsteuerAuto: statutoryLocked,
         steuerDragAuto: isSteuerDragEdit ? false : state.steuerDragAuto,
         grenzsteuerHeuteAuto: isGrenzHeuteEdit ? false : state.grenzsteuerHeuteAuto,
         grenzsteuerAlterAuto: isGrenzAlterEdit ? false : state.grenzsteuerAlterAuto,
@@ -1607,6 +1651,7 @@
       for (const key of Object.keys(DEFAULTS)) {
         if (
           key === 'soliAuto' ||
+          key === 'abgeltungsteuerAuto' ||
           key === 'steuerDragAuto' ||
           key === 'grenzsteuerHeuteAuto' ||
           key === 'grenzsteuerAlterAuto' ||
@@ -1661,9 +1706,10 @@
       state = sanitizeInputs(next);
       updateDynamicAgeConstraints(state);
 
-      // Live-Sync für automatisch abgeleitete Felder (Soli, Grenzsteuersätze, Vorabpauschale)
+      // Live-Sync für automatisch abgeleitete Felder (Soli, Abgeltungsteuer, Grenzsteuersätze, Vorabpauschale)
       if (state.soliAuto) syncAutoFieldControl('soliHeute', state.soliHeute);
       if (state.grenzsteuerHeuteAuto) syncAutoFieldControl('grenzsteuerHeute', state.grenzsteuerHeute);
+      if (state.abgeltungsteuerAuto) syncAutoFieldControl('abgeltungsteuer', state.abgeltungsteuer);
       if (state.steuerDragAuto) syncAutoFieldControl('steuerDrag', state.steuerDrag);
       if (state.grenzsteuerAlterAuto) syncAutoFieldControl('grenzsteuerAlter', state.grenzsteuerAlter);
 
@@ -1714,6 +1760,7 @@
       for (const key of Object.keys(DEFAULTS)) {
         if (
           key === 'soliAuto' ||
+          key === 'abgeltungsteuerAuto' ||
           key === 'steuerDragAuto' ||
           key === 'grenzsteuerHeuteAuto' ||
           key === 'grenzsteuerAlterAuto' ||
@@ -1816,13 +1863,22 @@
         }
       }
 
-      // Kirchensteuer-Status nach Bundesland
+      // Kirchensteuer-Status nach Bundesland + Abgeltungsteuer-Hinweis
       const bl = BUNDESLAENDER[p.bundesland] || BUNDESLAENDER.NW;
+      const autoAbgelt = getAbgeltungsteuerRate(p.bundesland, p.kirchensteuerPflicht);
       setText(
         'kirchensteuer-hint',
         p.kirchensteuerPflicht
-          ? `Aktiv: ${p.kirchensteuerHeute} % (${bl.name})`
+          ? `Aktiv: ${p.kirchensteuerHeute} % (${bl.name} · Abgeltungst. ${pct2Formatter.format(autoAbgelt)} %)`
           : `Aus: 0 % (${bl.name}: ${bl.kist} % falls kirchensteuerpflichtig)`
+      );
+      setText(
+        'abgeltungsteuer-hint',
+        !p.abgeltungsteuerAuto
+          ? `Manuell überschrieben (gesetzl. Richtwert: ${pct2Formatter.format(autoAbgelt)} %).`
+          : p.kirchensteuerPflicht
+            ? `Mit ${p.kirchensteuerHeute} % KiSt (${bl.name}): inkl. Soli & Sonderausgaben-Minderung = ${pct2Formatter.format(p.abgeltungsteuer)} %.`
+            : 'Ohne KiSt: 25 % KESt + 5,5 % Soli = 26,375 %.'
       );
 
       // Soli-Auto-Statuszeile
@@ -1891,6 +1947,23 @@
         'summary-group-c',
         `${fmtEur(p.eigenbeitragMonat)}/M. · ${fmtEur(foerderung.zulageGesamt)} Zul.`
       );
+
+      // Hinweis ab > 150 €/Monat (1.800 €/Jahr) ohne weitere staatliche Förderung
+      const capWarningEl = document.getElementById('eigenbeitrag-cap-warning');
+      const capWarningTextEl = document.getElementById('eigenbeitrag-cap-warning-text');
+      const eigenbeitragHintEl = document.getElementById('eigenbeitrag-hint');
+      const overCapMonth = Math.max(0, p.eigenbeitragMonat - 150);
+      const isOverCap = overCapMonth > 0.001;
+      if (capWarningEl && capWarningTextEl) {
+        capWarningEl.hidden = !isOverCap;
+        if (isOverCap) {
+          const overCapYear = overCapMonth * 12;
+          capWarningTextEl.textContent = `Über 150 €/M. (1.800 €/J.) gibt es keine weitere Zulage oder Steuererstattung: ${fmtEur(overCapMonth)}/M. (${fmtEur(overCapYear)}/J.) laufen ungefördert mit — fürs private ETF-Depot meist attraktiver.`;
+        }
+      }
+      if (eigenbeitragHintEl) {
+        eigenbeitragHintEl.hidden = isOverCap;
+      }
       setText(
         'summary-group-d',
         p.vergleichsmodus === 'netto' ? 'Nach Steuer' : 'Gleiche Rate'
@@ -2563,6 +2636,7 @@
     calcESt2026,
     calcMarginalEStRate2026,
     getKirchensteuerRate,
+    getAbgeltungsteuerRate,
     estimateGermanSoli2026,
     estimateGrenzsteuerHeute2026,
     estimateGrenzsteuerAlter2026,

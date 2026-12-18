@@ -289,7 +289,14 @@
                 </div>
               </div>
               <input type="range" id="eigenbeitragMonat_range" data-sync="eigenbeitragMonat" min="0" max="600" step="10" value="150" aria-label="Monatlicher Eigenbeitrag Slider">
-              <p class="field-hint">Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr)</p>
+              <p class="field-hint" id="eigenbeitrag-hint">Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr)</p>
+              <div class="field-warning-box" id="eigenbeitrag-cap-warning" role="status" hidden>
+                <div class="field-warning-copy">
+                  <span class="field-warning-icon" aria-hidden="true">⚠</span>
+                  <p id="eigenbeitrag-cap-warning-text"></p>
+                </div>
+                <button type="button" id="btn-eigenbeitrag-cap" class="inline-reset-btn">Auf 150 €</button>
+              </div>
             </div>
 
             <div class="field field-statutory is-locked" data-statutory="true">
@@ -425,16 +432,17 @@
             <div class="field field-statutory is-locked" data-statutory="true">
               <div class="field-top">
                 <div class="label-with-info">
-                  <label for="abgeltungsteuer">Abgeltungsteuer inkl. Soli</label>
-                  <span class="statutory-badge">Gesetzlich</span>
-                  <button type="button" class="info-btn" data-info="abgeltungsteuer" aria-label="Erklärung: Abgeltungsteuer inkl. Soli">i</button>
+                  <label for="abgeltungsteuer">Abgeltungsteuer (inkl. Soli/KiSt)</label>
+                  <span class="statutory-badge">Auto</span>
+                  <button type="button" class="info-btn" data-info="abgeltungsteuer" aria-label="Erklärung: Abgeltungsteuer inkl. Soli und Kirchensteuer">i</button>
                 </div>
                 <div class="number-wrap">
-                  <input type="number" id="abgeltungsteuer" name="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" disabled>
+                  <input type="number" id="abgeltungsteuer" name="abgeltungsteuer" min="0" max="35" step="0.001" value="26.375" disabled>
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="abgeltungsteuer_range" data-sync="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" aria-label="Abgeltungsteuer Slider" disabled>
+              <input type="range" id="abgeltungsteuer_range" data-sync="abgeltungsteuer" min="0" max="35" step="0.001" value="26.375" aria-label="Abgeltungsteuer Slider" disabled>
+              <p class="field-hint" id="abgeltungsteuer-hint">Ohne KiSt: 25 % KESt + 5,5 % Soli = 26,375 %.</p>
             </div>
 
             <div class="field field-statutory is-locked" data-statutory="true">
