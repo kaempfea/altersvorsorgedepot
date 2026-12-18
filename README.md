@@ -32,7 +32,7 @@ Eine moderne, statische Webanwendung zum direkten Vergleich des geplanten deutsc
 | **A. Persönlich & Zeitraum** | Alter `31` → Renteneintritt `67` → Endalter `85`, Kinder `0` |
 | **B. Einkommen & Steuern (Heute)** | Bruttogehalt `100.000 €`, Grenzsteuersatz `42 %`, Kirchensteuer `0 %`, Soli `0 %` |
 | **C. AV-Depot (ab 2027)** | Eigenbeitrag `150 €/M.`, Zulage `50 %` (≤ 360 €) / `25 %` (360,01–1.800 €), Kinderzulage `300 €`, Günstigerprüfung aktiv, TER `0,20 %` (iShares Core MSCI World), Einmalentnahme `0 %` |
-| **D. Privates ETF-Depot** | Thesaurierend, Modus `Nach Steuererstattung` vs. `Gleiche Sparrate`, TER `0,20 %` (iShares Core MSCI World), Abgeltungsteuer `26,375 %`, Teilfreistellung `30 %`, Vorabpauschale-Drag dynamisch (`0,17 %` bei Standardwerten, Basiszins `3,20 %`), Sparer-Pauschbetrag `0 €/J.` |
+| **D. Privates ETF-Depot** | Thesaurierend, Modus `Nach Steuererstattung` vs. `Gleiche Sparrate`, TER `0,20 %` (iShares Core MSCI World), Abgeltungsteuer `26,375 %`, Teilfreistellung `30 %`, Vorabpauschale-Drag dynamisch (`0,17 %` bei Standardwerten, Basiszins `3,20 %`), Sparer-Pauschbetrag `1.000 €/J.` |
 | **E. Rendite & Inflation** | Ansparphase `6,0 % p.a.`, Auszahlungsphase `3,0 % p.a.`, Inflation `0,0 % p.a.` (Nominal / Real) |
 | **F. Rentenphase & bAV** | Grenzsteuersatz im Alter `30 %`, KV/PV AV-Depot `0 %`, GRV `2.400 €/M.` (`100 %` Besteuerung, `11,5 %` KV/PV), bAV `30 €` + `30 €` AG-Zuschuss (`5 %` / `2 %`) |
 

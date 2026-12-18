@@ -14,7 +14,7 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v3';
+  const STORAGE_KEY = 'av_depot_rechner_state_v4';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
   const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
 
@@ -70,7 +70,7 @@
     teilfreistellung: 30,
     steuerDragAuto: true,
     steuerDrag: 0.17,
-    sparerPauschbetrag: 0,
+    sparerPauschbetrag: 1000,
 
     // E. Rendite & Inflation
     renditeAnspar: 6.0,
