@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altersvorsorgedepot (2027) vs. Privates ETF-Depot — Modellrechner</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Cpath d='M7 8v16h18M10 19l5-5 4 4 6-7' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <meta name="description" content="Interaktiver Modellrechner zum Vergleich des deutschen Altersvorsorgedepots (ab 2027) mit einem privaten ETF-Depot inkl. Zulagen, Günstigerprüfung, Teilfreistellung, Inflation und nachgelagerter Besteuerung.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v18h18"></path>
+            <path d="m19 9-5 5-4-4-3 3"></path>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Altersvorsorgedepot vs. ETF-Depot</h1>
+          <p class="brand-subtitle">Modellrechner zur Reform 2027 · Zulagen, Günstigerprüfung &amp; Entnahmephase</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="btn-copy-link" class="btn btn-secondary" title="Aktuelles Szenario als URL kopieren">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+          </svg>
+          <span>Szenario-Link kopieren</span>
+        </button>
+
+        <button type="button" id="btn-reset" class="btn btn-ghost" title="Alle Eingaben auf Standardwerte zurücksetzen">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+          <span>Standardwerte</span>
+        </button>
+
+        <button type="button" id="btn-print" class="btn btn-ghost" title="Ansicht drucken oder als PDF speichern">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 6 2 18 2 18 9"></polyline>
+            <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+            <rect width="12" height="8" x="6" y="14"></rect>
+          </svg>
+          <span class="hide-sm">Drucken</span>
+        </button>
+
+        <button type="button" id="btn-theme" class="btn btn-icon" aria-label="Farbschema umschalten" title="Light-/Dark-Mode umschalten">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-layout">
+    <!-- Eingabe-Sidebar -->
+    <aside class="sidebar" aria-label="Eingabe-Parameter">
+      <div class="sidebar-toolbar">
+        <div>
+          <h2 class="sidebar-title">Stellschrauben</h2>
+          <p class="sidebar-meta" id="sidebar-horizon-meta">Ansparphase: 36 J. · Entnahme: 18 J.</p>
+        </div>
+        <button type="button" id="btn-toggle-accordions" class="text-btn">Alle öffnen</button>
+      </div>
+
+      <form id="calculator-form" class="accordion-list" novalidate>
+        <!-- A. Persönlich & Zeitraum -->
+        <details class="accordion" open data-group="A">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag">A</span>
+              Persönlich &amp; Zeitraum
+            </span>
+            <span class="accordion-summary" id="summary-group-a">31 → 67 → 85 J.</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <div class="field-top">
+                <label for="aktuellesAlter">Aktuelles Alter</label>
+                <div class="number-wrap">
+                  <input type="number" id="aktuellesAlter" name="aktuellesAlter" min="18" max="65" step="1" value="31">
+                  <span class="unit">J.</span>
+                </div>
+              </div>
+              <input type="range" id="aktuellesAlter_range" data-sync="aktuellesAlter" min="18" max="65" step="1" value="31" aria-label="Aktuelles Alter Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="rentenAlter">Renteneintrittsalter</label>
+                <div class="number-wrap">
+                  <input type="number" id="rentenAlter" name="rentenAlter" min="19" max="75" step="1" value="67">
+                  <span class="unit">J.</span>
+                </div>
+              </div>
+              <input type="range" id="rentenAlter_range" data-sync="rentenAlter" min="19" max="75" step="1" value="67" aria-label="Renteneintrittsalter Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="endAlter">Endalter / Entnahmehorizont</label>
+                <div class="number-wrap">
+                  <input type="number" id="endAlter" name="endAlter" min="20" max="105" step="1" value="85">
+                  <span class="unit">J.</span>
+                </div>
+              </div>
+              <input type="range" id="endAlter_range" data-sync="endAlter" min="20" max="105" step="1" value="85" aria-label="Endalter Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="anzahlKinder">Anzahl Kinder (zulagenberechtigt)</label>
+                <div class="number-wrap">
+                  <input type="number" id="anzahlKinder" name="anzahlKinder" min="0" max="10" step="1" value="0">
+                  <span class="unit">Stk.</span>
+                </div>
+              </div>
+              <input type="range" id="anzahlKinder_range" data-sync="anzahlKinder" min="0" max="10" step="1" value="0" aria-label="Anzahl Kinder Slider">
+            </div>
+          </div>
+        </details>
+
+        <!-- B. Einkommen & Steuern (Heute) -->
+        <details class="accordion" data-group="B">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag">B</span>
+              Einkommen &amp; Steuern (Heute)
+            </span>
+            <span class="accordion-summary" id="summary-group-b">42,0 % GSt.</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <div class="field-top">
+                <label for="bruttoGehalt">Bruttojahresgehalt</label>
+                <div class="number-wrap wide">
+                  <input type="number" id="bruttoGehalt" name="bruttoGehalt" min="0" max="300000" step="1000" value="100000">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+              <input type="range" id="bruttoGehalt_range" data-sync="bruttoGehalt" min="0" max="250000" step="1000" value="100000" aria-label="Bruttojahresgehalt Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="grenzsteuerHeute">Persönlicher Grenzsteuersatz heute</label>
+                <div class="number-wrap">
+                  <input type="number" id="grenzsteuerHeute" name="grenzsteuerHeute" min="0" max="45" step="0.5" value="42">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="grenzsteuerHeute_range" data-sync="grenzsteuerHeute" min="0" max="45" step="0.5" value="42" aria-label="Grenzsteuersatz heute Slider">
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="kirchensteuerHeute">Kirchensteuer heute</label>
+                <select id="kirchensteuerHeute" name="kirchensteuerHeute">
+                  <option value="0" selected>0 % (keine)</option>
+                  <option value="8">8 % (BY / BW)</option>
+                  <option value="9">9 % (übrige BL)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="soliHeute">Solidaritätszuschlag</label>
+                <select id="soliHeute" name="soliHeute">
+                  <option value="0" selected>0 % (unter Freigrenze)</option>
+                  <option value="5.5">5,5 % (aktiv)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- C. Altersvorsorgedepot (AV-Depot ab 2027) -->
+        <details class="accordion" open data-group="C">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag tag-av">C</span>
+              Altersvorsorgedepot (ab 2027)
+            </span>
+            <span class="accordion-summary" id="summary-group-c">150 €/M.</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <div class="field-top">
+                <label for="eigenbeitragMonat">Monatlicher Eigenbeitrag</label>
+                <div class="number-wrap">
+                  <input type="number" id="eigenbeitragMonat" name="eigenbeitragMonat" min="0" max="1000" step="10" value="150">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+              <input type="range" id="eigenbeitragMonat_range" data-sync="eigenbeitragMonat" min="0" max="600" step="10" value="150" aria-label="Monatlicher Eigenbeitrag Slider">
+              <p class="field-hint">Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr)</p>
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="zulageStufe1">Zulage Stufe 1 (bis 360 €/Jahr)</label>
+                <div class="number-wrap">
+                  <input type="number" id="zulageStufe1" name="zulageStufe1" min="0" max="100" step="1" value="50">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="zulageStufe1_range" data-sync="zulageStufe1" min="0" max="100" step="1" value="50" aria-label="Zulage Stufe 1 Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="zulageStufe2">Zulage Stufe 2 (360,01–1.800 €/J.)</label>
+                <div class="number-wrap">
+                  <input type="number" id="zulageStufe2" name="zulageStufe2" min="0" max="100" step="1" value="25">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="zulageStufe2_range" data-sync="zulageStufe2" min="0" max="100" step="1" value="25" aria-label="Zulage Stufe 2 Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="kinderzulageProKind">Kinderzulage pro Kind/Jahr</label>
+                <div class="number-wrap">
+                  <input type="number" id="kinderzulageProKind" name="kinderzulageProKind" min="0" max="600" step="10" value="300">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+              <input type="range" id="kinderzulageProKind_range" data-sync="kinderzulageProKind" min="0" max="600" step="10" value="300" aria-label="Kinderzulage Slider">
+              <p class="field-hint">Wird ab ≥ 300 € Eigenbeitrag pro Jahr gewährt.</p>
+            </div>
+
+            <div class="field field-toggle">
+              <div class="toggle-copy">
+                <label for="guenstigerpruefungAktiv">Günstigerprüfung aktivieren</label>
+                <span class="field-hint">Zusätzliche Steuererstattung über Sonderausgabenabzug</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="guenstigerpruefungAktiv" name="guenstigerpruefungAktiv" checked>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="kostenAv">Laufende Depot- &amp; ETF-Kosten (TER)</label>
+                <div class="number-wrap">
+                  <input type="number" id="kostenAv" name="kostenAv" min="0" max="2.5" step="0.05" value="0.00">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="kostenAv_range" data-sync="kostenAv" min="0" max="2.5" step="0.05" value="0.00" aria-label="Kosten AV-Depot Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="einmalentnahmeProzent">Einmalentnahme bei Renteneintritt</label>
+                <div class="number-wrap">
+                  <input type="number" id="einmalentnahmeProzent" name="einmalentnahmeProzent" min="0" max="30" step="1" value="0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="einmalentnahmeProzent_range" data-sync="einmalentnahmeProzent" min="0" max="30" step="1" value="0" aria-label="Einmalentnahme Slider">
+            </div>
+          </div>
+        </details>
+
+        <!-- D. Privates ETF-Depot -->
+        <details class="accordion" open data-group="D">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag tag-etf">D</span>
+              Privates ETF-Depot (Vergleich)
+            </span>
+            <span class="accordion-summary" id="summary-group-d">Netto-Einsatz</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <label class="field-label-block">Vergleichsmodus</label>
+              <div class="segmented" role="radiogroup" aria-label="Vergleichsmodus">
+                <input type="radio" id="modus-netto" name="vergleichsmodus" value="netto" checked>
+                <label for="modus-netto">Gleicher Netto-Einsatz</label>
+                <input type="radio" id="modus-brutto" name="vergleichsmodus" value="brutto">
+                <label for="modus-brutto">Gleicher Beitrag</label>
+              </div>
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="kostenEtf">Laufende Kosten (TER)</label>
+                <div class="number-wrap">
+                  <input type="number" id="kostenEtf" name="kostenEtf" min="0" max="2.5" step="0.05" value="0.00">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="kostenEtf_range" data-sync="kostenEtf" min="0" max="2.5" step="0.05" value="0.00" aria-label="ETF Kosten Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="abgeltungsteuer">Abgeltungsteuer inkl. Soli</label>
+                <div class="number-wrap">
+                  <input type="number" id="abgeltungsteuer" name="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="abgeltungsteuer_range" data-sync="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" aria-label="Abgeltungsteuer Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="teilfreistellung">ETF-Teilfreistellung</label>
+                <div class="number-wrap">
+                  <input type="number" id="teilfreistellung" name="teilfreistellung" min="0" max="100" step="5" value="30">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="teilfreistellung_range" data-sync="teilfreistellung" min="0" max="100" step="5" value="30" aria-label="ETF Teilfreistellung Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="steuerDrag">Steuer-Drag (Vorabpauschale)</label>
+                <div class="number-wrap">
+                  <input type="number" id="steuerDrag" name="steuerDrag" min="0" max="1.5" step="0.05" value="0.00">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="steuerDrag_range" data-sync="steuerDrag" min="0" max="1.5" step="0.05" value="0.00" aria-label="Steuer-Drag Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="sparerPauschbetrag">Sparer-Pauschbetrag im Alter</label>
+                <div class="number-wrap wide">
+                  <input type="number" id="sparerPauschbetrag" name="sparerPauschbetrag" min="0" max="2000" step="50" value="0">
+                  <span class="unit">€/J.</span>
+                </div>
+              </div>
+              <input type="range" id="sparerPauschbetrag_range" data-sync="sparerPauschbetrag" min="0" max="2000" step="50" value="0" aria-label="Sparer-Pauschbetrag Slider">
+            </div>
+          </div>
+        </details>
+
+        <!-- E. Rendite & Inflation -->
+        <details class="accordion" open data-group="E">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag">E</span>
+              Rendite &amp; Inflation
+            </span>
+            <span class="accordion-summary" id="summary-group-e">6,0 % / 3,0 %</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <div class="field-top">
+                <label for="renditeAnspar">Erwartete Rendite Ansparphase</label>
+                <div class="number-wrap">
+                  <input type="number" id="renditeAnspar" name="renditeAnspar" min="0" max="12" step="0.1" value="6.0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="renditeAnspar_range" data-sync="renditeAnspar" min="0" max="12" step="0.1" value="6.0" aria-label="Rendite Ansparphase Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="renditeAuszahlung">Erwartete Rendite Auszahlungsphase</label>
+                <div class="number-wrap">
+                  <input type="number" id="renditeAuszahlung" name="renditeAuszahlung" min="0" max="10" step="0.1" value="3.0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="renditeAuszahlung_range" data-sync="renditeAuszahlung" min="0" max="10" step="0.1" value="3.0" aria-label="Rendite Auszahlungsphase Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="inflation">Jährliche Inflation</label>
+                <div class="number-wrap">
+                  <input type="number" id="inflation" name="inflation" min="0" max="6" step="0.1" value="0.0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="inflation_range" data-sync="inflation" min="0" max="6" step="0.1" value="0.0" aria-label="Inflation Slider">
+            </div>
+
+            <div class="field">
+              <label class="field-label-block">Darstellung</label>
+              <div class="segmented" role="radiogroup" aria-label="Kaufkraft-Darstellung">
+                <input type="radio" id="kaufkraft-nominal" name="kaufkraftModus" value="nominal" checked>
+                <label for="kaufkraft-nominal">Nominal</label>
+                <input type="radio" id="kaufkraft-real" name="kaufkraftModus" value="real">
+                <label for="kaufkraft-real">Real (Kaufkraft heute)</label>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- F. Rentenphase & nachgelagerte Besteuerung -->
+        <details class="accordion" data-group="F">
+          <summary class="accordion-header">
+            <span class="accordion-title">
+              <span class="group-tag">F</span>
+              Rentenphase &amp; Steuern im Alter
+            </span>
+            <span class="accordion-summary" id="summary-group-f">30,0 % GSt.</span>
+          </summary>
+          <div class="accordion-body">
+            <div class="field">
+              <div class="field-top">
+                <label for="grenzsteuerAlter">Grenzsteuersatz im Alter (AV &amp; bAV)</label>
+                <div class="number-wrap">
+                  <input type="number" id="grenzsteuerAlter" name="grenzsteuerAlter" min="0" max="45" step="0.5" value="30">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="grenzsteuerAlter_range" data-sync="grenzsteuerAlter" min="0" max="45" step="0.5" value="30" aria-label="Grenzsteuersatz im Alter Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="kvpvAvDepot">KV/PV-Beitrag auf AV-Depot</label>
+                <div class="number-wrap">
+                  <input type="number" id="kvpvAvDepot" name="kvpvAvDepot" min="0" max="25" step="0.1" value="0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="kvpvAvDepot_range" data-sync="kvpvAvDepot" min="0" max="25" step="0.1" value="0" aria-label="KV/PV auf AV-Depot Slider">
+            </div>
+
+            <hr class="field-divider">
+
+            <div class="field">
+              <div class="field-top">
+                <label for="gesetzlicheRenteBrutto">Gesetzliche Rente (brutto/Monat)</label>
+                <div class="number-wrap wide">
+                  <input type="number" id="gesetzlicheRenteBrutto" name="gesetzlicheRenteBrutto" min="0" max="5000" step="50" value="2400">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+              <input type="range" id="gesetzlicheRenteBrutto_range" data-sync="gesetzlicheRenteBrutto" min="0" max="5000" step="50" value="2400" aria-label="Gesetzliche Rente Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="besteuerungsanteilRente">Besteuerungsanteil ges. Rente</label>
+                <div class="number-wrap">
+                  <input type="number" id="besteuerungsanteilRente" name="besteuerungsanteilRente" min="50" max="100" step="1" value="100">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="besteuerungsanteilRente_range" data-sync="besteuerungsanteilRente" min="50" max="100" step="1" value="100" aria-label="Besteuerungsanteil Rente Slider">
+            </div>
+
+            <div class="field">
+              <div class="field-top">
+                <label for="kvpvRente">KV/PV-Beitrag auf ges. Rente</label>
+                <div class="number-wrap">
+                  <input type="number" id="kvpvRente" name="kvpvRente" min="0" max="25" step="0.1" value="11.5">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="kvpvRente_range" data-sync="kvpvRente" min="0" max="25" step="0.1" value="11.5" aria-label="KV/PV auf ges. Rente Slider">
+            </div>
+
+            <hr class="field-divider">
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="bavEigenbeitrag">bAV-Eigenbeitrag / M.</label>
+                <div class="number-wrap full">
+                  <input type="number" id="bavEigenbeitrag" name="bavEigenbeitrag" min="0" max="500" step="5" value="30">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="bavAgZuschuss">bAV-AG-Zuschuss / M.</label>
+                <div class="number-wrap full">
+                  <input type="number" id="bavAgZuschuss" name="bavAgZuschuss" min="0" max="500" step="5" value="30">
+                  <span class="unit">€</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-row-2">
+              <div class="field">
+                <label for="bavRenditeAnspar">bAV-Rendite Anspar</label>
+                <div class="number-wrap full">
+                  <input type="number" id="bavRenditeAnspar" name="bavRenditeAnspar" min="0" max="10" step="0.1" value="5.0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <div class="field">
+                <label for="bavRenditeAuszahlung">bAV-Rendite Auszahl.</label>
+                <div class="number-wrap full">
+                  <input type="number" id="bavRenditeAuszahlung" name="bavRenditeAuszahlung" min="0" max="8" step="0.1" value="2.0">
+                  <span class="unit">%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+      </form>
+    </aside>
+
+    <!-- Haupt-Dashboard -->
+    <section class="dashboard" aria-label="Ergebnis-Dashboard">
+      <!-- Kontext-Leiste -->
+      <div class="status-bar" id="status-bar">
+        <div class="status-item">
+          <span class="dot dot-av"></span>
+          <span>AV-Depot: <strong id="pill-av-rate">150 € Eigenbeitrag + 45 € Zulage/M.</strong></span>
+        </div>
+        <div class="status-item">
+          <span class="dot dot-etf"></span>
+          <span>ETF-Depot: <strong id="pill-etf-rate">113,10 €/M. (gleicher Netto-Einsatz)</strong></span>
+        </div>
+        <div class="status-item status-mode" id="pill-inflation-mode">Nominalwerte</div>
+      </div>
+
+      <!-- 1. KPI-Karten -->
+      <div class="kpi-grid">
+        <article class="card kpi-card">
+          <div class="kpi-label">Netto-Endkapital (Renteneintritt)</div>
+          <div class="kpi-compare">
+            <div class="kpi-row">
+              <span class="kpi-tag av">AV-Depot</span>
+              <span class="kpi-value primary" id="kpi-av-netto">—</span>
+            </div>
+            <div class="kpi-row">
+              <span class="kpi-tag etf">ETF-Depot</span>
+              <span class="kpi-value secondary" id="kpi-etf-netto">—</span>
+            </div>
+          </div>
+          <div class="kpi-foot" id="kpi-netto-foot">Nach Steuerabzug mit 67 Jahren</div>
+        </article>
+
+        <article class="card kpi-card kpi-highlight" id="kpi-advantage-card">
+          <div class="kpi-label">Netto-Vorsprung</div>
+          <div class="kpi-hero" id="kpi-diff-abs">—</div>
+          <div class="kpi-subrow">
+            <span class="badge" id="kpi-diff-pct">—</span>
+            <span class="kpi-winner" id="kpi-winner-text">Vorteil AV-Depot</span>
+          </div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Monatliche Netto-Zusatzrente</div>
+          <div class="kpi-compare">
+            <div class="kpi-row">
+              <span class="kpi-tag av">AV-Depot</span>
+              <span class="kpi-value primary" id="kpi-av-rente">—</span>
+            </div>
+            <div class="kpi-row">
+              <span class="kpi-tag etf">ETF-Depot</span>
+              <span class="kpi-value secondary" id="kpi-etf-rente">—</span>
+            </div>
+          </div>
+          <div class="kpi-foot" id="kpi-rente-foot">Entnahme über 18 Jahre (bis Alter 85)</div>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-label">Effektiver Einsatz &amp; Förderung</div>
+          <div class="kpi-compare">
+            <div class="kpi-row">
+              <span class="kpi-muted">Netto-Einsatz/M.</span>
+              <span class="kpi-value primary" id="kpi-netto-einsatz">—</span>
+            </div>
+            <div class="kpi-row">
+              <span class="kpi-muted">Förderung/Jahr</span>
+              <span class="kpi-value accent" id="kpi-foerderung-jahr">—</span>
+            </div>
+          </div>
+          <div class="kpi-foot" id="kpi-foerderung-foot">540 € Zulage + 443 € Steuererstattung</div>
+        </article>
+      </div>
+
+      <!-- 2. Charts -->
+      <div class="charts-grid">
+        <article class="card chart-card chart-wide">
+          <div class="card-header">
+            <div>
+              <h3>Vermögensverlauf (Anspar- &amp; Entnahmephase)</h3>
+              <p class="card-subtitle" id="line-chart-subtitle">Kapitalentwicklung nach latenten Steuern bis zum Endalter</p>
+            </div>
+            <div class="segmented segmented-sm" role="radiogroup" aria-label="Chart-Ansicht">
+              <input type="radio" id="chart-view-netto" name="chartViewMode" value="netto" checked>
+              <label for="chart-view-netto">Netto</label>
+              <input type="radio" id="chart-view-brutto" name="chartViewMode" value="brutto">
+              <label for="chart-view-brutto">Brutto</label>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap chart-tall">
+            <canvas id="timeline-chart" aria-label="Linienchart Vermögensverlauf"></canvas>
+            <div class="chart-offline-fallback" hidden>
+              <strong>Chart.js nicht verfügbar (Offline-Modus)</strong>
+              <p>Die Diagrammbibliothek konnte nicht über das CDN geladen werden. Alle Berechnungen, Kennzahlen und die Detail-Tabelle funktionieren weiterhin vollständig offline.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="card chart-card">
+          <div class="card-header">
+            <div>
+              <h3>Brutto-Endkapital vs. Steuerlast</h3>
+              <p class="card-subtitle">Zusammensetzung bei Renteneintritt</p>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap">
+            <canvas id="breakdown-chart" aria-label="Gestapeltes Balkendiagramm Kapital und Steuern"></canvas>
+            <div class="chart-offline-fallback" hidden>
+              <strong>Diagramm im Offline-Modus nicht verfügbar</strong>
+              <p>Bitte siehe die vollständige Gegenüberstellung in der Detail-Tabelle unten.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Nachrichtlicher Rentenüberblick (bAV + GRV) -->
+        <article class="card info-card">
+          <div class="card-header">
+            <div>
+              <h3>Rentenphase &amp; Gesamtüberblick</h3>
+              <p class="card-subtitle">Nachrichtliche Einordnung inkl. GRV &amp; bAV</p>
+            </div>
+          </div>
+          <dl class="metric-list">
+            <div class="metric-item">
+              <dt>Gesetzliche Rente (brutto / nach KV/PV)</dt>
+              <dd id="info-grv">—</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Geschätzte bAV-Rente (brutto / netto)</dt>
+              <dd id="info-bav">—</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Zu versteuerndes Alterseinkommen (GRV + bAV)</dt>
+              <dd id="info-zve">—</dd>
+            </div>
+            <div class="metric-item metric-item-strong">
+              <dt>bAV-Endkapital bei Renteneintritt (brutto)</dt>
+              <dd id="info-bav-cap">—</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Eff. Grenzsteuersatz heute (inkl. KiSt/Soli)</dt>
+              <dd id="info-eff-tax-today">—</dd>
+            </div>
+            <div class="metric-item">
+              <dt>Abgabenlast AV-Depot im Alter (ESt + KV/PV)</dt>
+              <dd id="info-eff-tax-retire">—</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <!-- 3. Detail-Tabelle -->
+      <article class="card table-card">
+        <div class="card-header">
+          <div>
+            <h3>Detail-Gegenüberstellung</h3>
+            <p class="card-subtitle">Alle Kennzahlen im direkten Vergleich zwischen AV-Depot und privatem ETF-Depot</p>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th scope="col">Kennzahl</th>
+                <th scope="col" class="num col-av">AV-Depot (2027)</th>
+                <th scope="col" class="num col-etf">Privates ETF-Depot</th>
+                <th scope="col" class="num">Differenz (AV − ETF)</th>
+              </tr>
+            </thead>
+            <tbody id="detail-table-body">
+              <!-- Dynamisch befüllt durch app.js -->
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <!-- 4. Disclaimer-Box -->
+      <aside class="disclaimer" role="note" aria-label="Rechtlicher Hinweis">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 16v-4"></path>
+          <path d="M12 8h.01"></path>
+        </svg>
+        <p>
+          <strong>Hinweis zur Modellrechnung:</strong> Diese Anwendung ist eine vereinfachte finanzmathematische Simulation auf Basis konstanter Rendite-, Kosten-, Inflations- und Steuersatzannahmen sowie des aktuellen Reformstands zum Altersvorsorgedepot ab 2027. Individuelle Tarifverläufe (Progression), Kapitalmarktschwankungen, Änderungen im Steuer- oder Sozialversicherungsrecht sowie Anbietergebühren können erheblich abweichen. Die Berechnung stellt keine Steuer-, Rechts- oder Anlageberatung dar.
+        </p>
+      </aside>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

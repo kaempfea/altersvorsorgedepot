@@ -1,0 +1,1540 @@
+/**
+ * Altersvorsorgedepot (2027) vs. Privates ETF-Depot — Modellrechner
+ *
+ * Architektur:
+ *  1. Pure Calculation Engine (keine DOM-Abhängigkeiten, direkt testbar)
+ *  2. Formatierungs- & Persistenz-Hilfsfunktionen (localStorage + URL-Query)
+ *  3. DOM-Controller & Chart.js-Visualisierung (inkl. Offline-Fallback & Dark Mode)
+ */
+
+(function (globalScope) {
+  'use strict';
+
+  /* ==========================================================================
+     1. Standardwerte & reine Berechnungslogik (Pure Functions)
+     ========================================================================== */
+
+  const STORAGE_KEY = 'av_depot_rechner_state_v1';
+  const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
+
+  const DEFAULTS = Object.freeze({
+    // A. Persönlich & Zeitraum
+    aktuellesAlter: 31,
+    rentenAlter: 67,
+    endAlter: 85,
+    anzahlKinder: 0,
+
+    // B. Einkommen & Steuern (Heute)
+    bruttoGehalt: 100000,
+    grenzsteuerHeute: 42,
+    kirchensteuerHeute: 0,
+    soliHeute: 0,
+
+    // C. Altersvorsorgedepot (AV-Depot ab 2027)
+    eigenbeitragMonat: 150,
+    zulageStufe1: 50,
+    zulageStufe2: 25,
+    kinderzulageProKind: 300,
+    guenstigerpruefungAktiv: true,
+    kostenAv: 0.0,
+    einmalentnahmeProzent: 0,
+
+    // D. Privates ETF-Depot (Vergleichsszenario)
+    vergleichsmodus: 'netto', // 'netto' | 'brutto'
+    kostenEtf: 0.0,
+    abgeltungsteuer: 26.375,
+    teilfreistellung: 30,
+    steuerDrag: 0.0,
+    sparerPauschbetrag: 0,
+
+    // E. Rendite & Inflation
+    renditeAnspar: 6.0,
+    renditeAuszahlung: 3.0,
+    inflation: 0.0,
+    kaufkraftModus: 'nominal', // 'nominal' | 'real'
+
+    // F. Rentenphase & nachgelagerte Besteuerung
+    gesetzlicheRenteBrutto: 2400,
+    besteuerungsanteilRente: 100,
+    kvpvRente: 11.5,
+    bavEigenbeitrag: 30,
+    bavAgZuschuss: 30,
+    bavRenditeAnspar: 5.0,
+    bavRenditeAuszahlung: 2.0,
+    grenzsteuerAlter: 30,
+    kvpvAvDepot: 0,
+  });
+
+  const NUMERIC_BOUNDS = Object.freeze({
+    aktuellesAlter: [18, 65],
+    rentenAlter: [19, 85],
+    endAlter: [20, 110],
+    anzahlKinder: [0, 15],
+    bruttoGehalt: [0, 1000000],
+    grenzsteuerHeute: [0, 45],
+    kirchensteuerHeute: [0, 9],
+    soliHeute: [0, 5.5],
+    eigenbeitragMonat: [0, 5000],
+    zulageStufe1: [0, 100],
+    zulageStufe2: [0, 100],
+    kinderzulageProKind: [0, 1000],
+    kostenAv: [0, 5],
+    einmalentnahmeProzent: [0, 30],
+    kostenEtf: [0, 5],
+    abgeltungsteuer: [0, 45],
+    teilfreistellung: [0, 100],
+    steuerDrag: [0, 5],
+    sparerPauschbetrag: [0, 10000],
+    renditeAnspar: [0, 20],
+    renditeAuszahlung: [0, 15],
+    inflation: [0, 15],
+    gesetzlicheRenteBrutto: [0, 15000],
+    besteuerungsanteilRente: [0, 100],
+    kvpvRente: [0, 30],
+    bavEigenbeitrag: [0, 2000],
+    bavAgZuschuss: [0, 2000],
+    bavRenditeAnspar: [0, 15],
+    bavRenditeAuszahlung: [0, 15],
+    grenzsteuerAlter: [0, 45],
+    kvpvAvDepot: [0, 30],
+  });
+
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+  }
+
+  function toFiniteNumber(value, fallback) {
+    if (value === null || value === undefined || value === '') return fallback;
+    const parsed = typeof value === 'number' ? value : Number(String(value).replace(',', '.'));
+    return Number.isFinite(parsed) ? parsed : fallback;
+  }
+
+  /**
+   * Bereinigt und validiert alle Eingabeparameter inklusive Alters-Konsistenz.
+   */
+  function sanitizeInputs(raw = {}) {
+    const out = { ...DEFAULTS };
+
+    for (const [key, [min, max]] of Object.entries(NUMERIC_BOUNDS)) {
+      const val = toFiniteNumber(raw[key], DEFAULTS[key]);
+      out[key] = clamp(val, min, max);
+    }
+
+    // Ganzzahlen für Alter und Kinder
+    out.aktuellesAlter = Math.round(out.aktuellesAlter);
+    out.rentenAlter = Math.round(out.rentenAlter);
+    out.endAlter = Math.round(out.endAlter);
+    out.anzahlKinder = Math.round(out.anzahlKinder);
+
+    // Alters-Invarianten: aktuellesAlter < rentenAlter < endAlter
+    if (out.rentenAlter <= out.aktuellesAlter) {
+      out.rentenAlter = out.aktuellesAlter + 1;
+    }
+    if (out.endAlter <= out.rentenAlter) {
+      out.endAlter = out.rentenAlter + 1;
+    }
+
+    // Kirchensteuer & Soli auf zulässige Stufen bzw. sinnvolle Werte
+    if (raw.guenstigerpruefungAktiv !== undefined) {
+      out.guenstigerpruefungAktiv =
+        raw.guenstigerpruefungAktiv === true ||
+        raw.guenstigerpruefungAktiv === 'true' ||
+        raw.guenstigerpruefungAktiv === '1';
+    }
+
+    out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
+    out.kaufkraftModus = raw.kaufkraftModus === 'real' ? 'real' : 'nominal';
+
+    return out;
+  }
+
+  /**
+   * Fisher-Gleichung: Reale Rendite aus nominaler Rendite und Inflationsrate (in %).
+   */
+  function toRealRate(nominalRate, inflationPct) {
+    const inf = inflationPct / 100;
+    return (1 + nominalRate) / (1 + inf) - 1;
+  }
+
+  /**
+   * Endwert einer nachschüssigen monatlichen Sparrate (mit Schutz gegen Division durch 0).
+   */
+  function futureValueMonthly(monthlyPmt, annualRate, months) {
+    if (months <= 0 || monthlyPmt === 0) return 0;
+    const i = annualRate / 12;
+    if (Math.abs(i) < 1e-12) {
+      return monthlyPmt * months;
+    }
+    const factor = Math.pow(1 + i, months);
+    const result = monthlyPmt * ((factor - 1) / i);
+    return Number.isFinite(result) ? Math.max(0, result) : 0;
+  }
+
+  /**
+   * Monatliche nachschüssige Entnahmerate (Annuität) über `months` Monate
+   * bis Kapital = 0 (mit Schutz gegen Division durch 0).
+   */
+  function annuityMonthly(capital, annualRate, months) {
+    if (months <= 0 || capital <= 0) return 0;
+    const i = annualRate / 12;
+    if (Math.abs(i) < 1e-12) {
+      return capital / months;
+    }
+    const factor = Math.pow(1 + i, months);
+    const denom = factor - 1;
+    if (Math.abs(denom) < 1e-12) {
+      return capital / months;
+    }
+    const result = (capital * (i * factor)) / denom;
+    return Number.isFinite(result) ? Math.max(0, result) : 0;
+  }
+
+  /**
+   * Simuliert die Restkapitalentwicklung während der Entnahmephase nach `elapsedMonths`.
+   */
+  function remainingAnnuityBalance(startCapital, monthlyWithdrawal, annualRate, elapsedMonths, totalMonths) {
+    if (startCapital <= 0 || elapsedMonths >= totalMonths) return 0;
+    if (elapsedMonths <= 0) return startCapital;
+    const i = annualRate / 12;
+    if (Math.abs(i) < 1e-12) {
+      return Math.max(0, startCapital - monthlyWithdrawal * elapsedMonths);
+    }
+    const factor = Math.pow(1 + i, elapsedMonths);
+    const balance = startCapital * factor - monthlyWithdrawal * ((factor - 1) / i);
+    return Number.isFinite(balance) ? Math.max(0, balance) : 0;
+  }
+
+  /**
+   * Vollständige Szenario-Berechnung für AV-Depot, Privates ETF-Depot und Rentenüberblick.
+   */
+  function calculateScenario(rawInputs) {
+    const p = sanitizeInputs(rawInputs);
+
+    const ansparJahre = p.rentenAlter - p.aktuellesAlter;
+    const ansparMonate = ansparJahre * 12;
+    const entnahmeJahre = p.endAlter - p.rentenAlter;
+    const entnahmeMonate = entnahmeJahre * 12;
+
+    // 1. AV-Zulage (jährlich)
+    const eigenbeitragJahr = p.eigenbeitragMonat * 12;
+    const zulageStufe1Euro = Math.min(eigenbeitragJahr, 360) * (p.zulageStufe1 / 100);
+    const zulageStufe2Euro = Math.max(0, Math.min(eigenbeitragJahr, 1800) - 360) * (p.zulageStufe2 / 100);
+    const kinderzulageEuro = eigenbeitragJahr >= 300 ? p.anzahlKinder * p.kinderzulageProKind : 0;
+    const zulageGesamt = zulageStufe1Euro + zulageStufe2Euro + kinderzulageEuro;
+
+    // 2. Günstigerprüfung (jährlich)
+    const sonderausgaben = Math.min(eigenbeitragJahr, 1800) + zulageGesamt;
+    const steuersatzHeuteEffektiv =
+      (p.grenzsteuerHeute / 100) * (1 + p.kirchensteuerHeute / 100 + p.soliHeute / 100);
+    const steuererstattungJahr = p.guenstigerpruefungAktiv
+      ? Math.max(0, sonderausgaben * steuersatzHeuteEffektiv - zulageGesamt)
+      : 0;
+    const effektiverNettoEinsatzMonat = Math.max(0, (eigenbeitragJahr - steuererstattungJahr) / 12);
+    const foerderungJahr = zulageGesamt + steuererstattungJahr;
+    const foerderquotePct = eigenbeitragJahr > 0 ? (foerderungJahr / eigenbeitragJahr) * 100 : 0;
+
+    // 3. Effektive Nettorenditen (nominal & ggf. real über Fisher-Gleichung)
+    const isReal = p.kaufkraftModus === 'real';
+
+    const rAvAnsparNom = (p.renditeAnspar - p.kostenAv) / 100;
+    const rAvAuszahlungNom = (p.renditeAuszahlung - p.kostenAv) / 100;
+    const rEtfAnsparNom = (p.renditeAnspar - p.kostenEtf - p.steuerDrag) / 100;
+    const rEtfAuszahlungNom = (p.renditeAuszahlung - p.kostenEtf - p.steuerDrag) / 100;
+    const rBavAnsparNom = p.bavRenditeAnspar / 100;
+    const rBavAuszahlungNom = p.bavRenditeAuszahlung / 100;
+
+    const rAvAnspar = isReal ? toRealRate(rAvAnsparNom, p.inflation) : rAvAnsparNom;
+    const rAvAuszahlung = isReal ? toRealRate(rAvAuszahlungNom, p.inflation) : rAvAuszahlungNom;
+    const rEtfAnspar = isReal ? toRealRate(rEtfAnsparNom, p.inflation) : rEtfAnsparNom;
+    const rEtfAuszahlung = isReal ? toRealRate(rEtfAuszahlungNom, p.inflation) : rEtfAuszahlungNom;
+    const rBavAnspar = isReal ? toRealRate(rBavAnsparNom, p.inflation) : rBavAnsparNom;
+    const rBavAuszahlung = isReal ? toRealRate(rBavAuszahlungNom, p.inflation) : rBavAuszahlungNom;
+
+    // 4a. AV-Depot Berechnung
+    const avSparrateMonat = p.eigenbeitragMonat + zulageGesamt / 12;
+    const avEigenbeitraegeGesamt = p.eigenbeitragMonat * ansparMonate;
+    const avZulagenGesamt = zulageGesamt * ansparJahre;
+    const avSteuererstattungGesamt = steuererstattungJahr * ansparJahre;
+    const avEffektiverNettoEinsatzGesamt = effektiverNettoEinsatzMonat * ansparMonate;
+
+    const avBruttoEndkapital = futureValueMonthly(avSparrateMonat, rAvAnspar, ansparMonate);
+    const avGewinn = avBruttoEndkapital - (avEigenbeitraegeGesamt + avZulagenGesamt);
+    const avAbgabenSatz = clamp((p.grenzsteuerAlter + p.kvpvAvDepot) / 100, 0, 1);
+
+    const avSteuerBeiRenteneintritt = avBruttoEndkapital * avAbgabenSatz;
+    const avNettoEndkapital = avBruttoEndkapital - avSteuerBeiRenteneintritt;
+
+    const avEinmalentnahmeBrutto = avBruttoEndkapital * (p.einmalentnahmeProzent / 100);
+    const avEinmalentnahmeNetto = avEinmalentnahmeBrutto * (1 - avAbgabenSatz);
+
+    const avRestkapitalBrutto = avBruttoEndkapital - avEinmalentnahmeBrutto;
+    const avRestkapitalNetto = avRestkapitalBrutto * (1 - avAbgabenSatz);
+
+    const avMonatsrenteBrutto = annuityMonthly(avRestkapitalBrutto, rAvAuszahlung, entnahmeMonate);
+    const avMonatsrenteNetto = avMonatsrenteBrutto * (1 - avAbgabenSatz);
+    const avGesamtAuszahlungNetto = avEinmalentnahmeNetto + avMonatsrenteNetto * entnahmeMonate;
+
+    // 4b. Privates ETF-Depot Berechnung
+    const etfSparrateMonat =
+      p.vergleichsmodus === 'netto' ? effektiverNettoEinsatzMonat : p.eigenbeitragMonat;
+    const etfEinzahlungenGesamt = etfSparrateMonat * ansparMonate;
+    const etfBruttoEndkapital = futureValueMonthly(etfSparrateMonat, rEtfAnspar, ansparMonate);
+    const etfGewinn = Math.max(0, etfBruttoEndkapital - etfEinzahlungenGesamt);
+    const etfGewinnAnteil = etfBruttoEndkapital > 0 ? etfGewinn / etfBruttoEndkapital : 0;
+
+    const etfSteuerpflichtigerGewinn = etfGewinn * (1 - p.teilfreistellung / 100);
+    const etfFreibetragGesamt = p.sparerPauschbetrag * entnahmeJahre;
+    const etfBemessungsgrundlage = Math.max(0, etfSteuerpflichtigerGewinn - etfFreibetragGesamt);
+    const etfSteuerBeiRenteneintritt = etfBemessungsgrundlage * (p.abgeltungsteuer / 100);
+    const etfNettoEndkapital = Math.max(0, etfBruttoEndkapital - etfSteuerBeiRenteneintritt);
+
+    const etfMonatsrenteBrutto = annuityMonthly(etfBruttoEndkapital, rEtfAuszahlung, entnahmeMonate);
+    const etfMonatsrenteNetto = annuityMonthly(etfNettoEndkapital, rEtfAuszahlung, entnahmeMonate);
+    const etfGesamtAuszahlungNetto = etfMonatsrenteNetto * entnahmeMonate;
+
+    // 4c. Vergleich & Vorsprung
+    const diffNettoEndkapital = avNettoEndkapital - etfNettoEndkapital;
+    const diffNettoEndkapitalPct =
+      etfNettoEndkapital > 0
+        ? (diffNettoEndkapital / etfNettoEndkapital) * 100
+        : avNettoEndkapital > 0
+          ? null
+          : 0;
+    const diffMonatsrenteNetto = avMonatsrenteNetto - etfMonatsrenteNetto;
+
+    // 4d. bAV & Gesamtüberblick im Alter (nachrichtlich)
+    const bavMonatsbeitrag = p.bavEigenbeitrag + p.bavAgZuschuss;
+    const bavBruttoEndkapital = futureValueMonthly(bavMonatsbeitrag, rBavAnspar, ansparMonate);
+    const bavMonatsrenteBrutto = annuityMonthly(bavBruttoEndkapital, rBavAuszahlung, entnahmeMonate);
+    const bavMonatsrenteNetto = bavMonatsrenteBrutto * Math.max(0, 1 - p.grenzsteuerAlter / 100);
+
+    const grvNachKvPvMonat = p.gesetzlicheRenteBrutto * (1 - p.kvpvRente / 100);
+    const grvSteuerpflichtigNachKvPvMonat = Math.max(
+      0,
+      p.gesetzlicheRenteBrutto * (p.besteuerungsanteilRente / 100) -
+        p.gesetzlicheRenteBrutto * (p.kvpvRente / 100)
+    );
+    const zvEAlterMonat = grvSteuerpflichtigNachKvPvMonat + bavMonatsrenteBrutto;
+    const zvEAlterJahr = zvEAlterMonat * 12;
+
+    // 5. Jährliche Zeitreihe über Anspar- und Entnahmephase
+    const timeline = [];
+    for (let age = p.aktuellesAlter; age <= p.endAlter; age++) {
+      if (age <= p.rentenAlter) {
+        const elapsedMonths = (age - p.aktuellesAlter) * 12;
+        const avBrutto = futureValueMonthly(avSparrateMonat, rAvAnspar, elapsedMonths);
+        const avNetto = avBrutto * (1 - avAbgabenSatz);
+
+        const etfBrutto = futureValueMonthly(etfSparrateMonat, rEtfAnspar, elapsedMonths);
+        const etfEinz = etfSparrateMonat * elapsedMonths;
+        const etfGew = Math.max(0, etfBrutto - etfEinz);
+        const etfStPfl = etfGew * (1 - p.teilfreistellung / 100);
+        const etfTax = Math.max(0, etfStPfl - etfFreibetragGesamt) * (p.abgeltungsteuer / 100);
+        const etfNetto = Math.max(0, etfBrutto - etfTax);
+
+        timeline.push({
+          age,
+          phase: age === p.rentenAlter ? 'retirement' : 'accumulation',
+          avBrutto,
+          avNetto,
+          etfBrutto,
+          etfNetto,
+        });
+      } else {
+        const withdrawMonths = (age - p.rentenAlter) * 12;
+        const avBrutto = remainingAnnuityBalance(
+          avRestkapitalBrutto,
+          avMonatsrenteBrutto,
+          rAvAuszahlung,
+          withdrawMonths,
+          entnahmeMonate
+        );
+        const avNetto = remainingAnnuityBalance(
+          avRestkapitalNetto,
+          avMonatsrenteNetto,
+          rAvAuszahlung,
+          withdrawMonths,
+          entnahmeMonate
+        );
+        const etfBrutto = remainingAnnuityBalance(
+          etfBruttoEndkapital,
+          etfMonatsrenteBrutto,
+          rEtfAuszahlung,
+          withdrawMonths,
+          entnahmeMonate
+        );
+        const etfNetto = remainingAnnuityBalance(
+          etfNettoEndkapital,
+          etfMonatsrenteNetto,
+          rEtfAuszahlung,
+          withdrawMonths,
+          entnahmeMonate
+        );
+
+        timeline.push({
+          age,
+          phase: 'withdrawal',
+          avBrutto,
+          avNetto,
+          etfBrutto,
+          etfNetto,
+        });
+      }
+    }
+
+    return {
+      inputs: p,
+      horizon: {
+        ansparJahre,
+        ansparMonate,
+        entnahmeJahre,
+        entnahmeMonate,
+      },
+      foerderung: {
+        eigenbeitragJahr,
+        zulageStufe1Euro,
+        zulageStufe2Euro,
+        kinderzulageEuro,
+        zulageGesamt,
+        sonderausgaben,
+        steuersatzHeuteEffektiv,
+        steuererstattungJahr,
+        effektiverNettoEinsatzMonat,
+        foerderungJahr,
+        foerderquotePct,
+      },
+      rates: {
+        isReal,
+        rAvAnspar,
+        rAvAuszahlung,
+        rEtfAnspar,
+        rEtfAuszahlung,
+      },
+      av: {
+        sparrateMonat: avSparrateMonat,
+        eigenbeitraegeGesamt: avEigenbeitraegeGesamt,
+        zulagenGesamt: avZulagenGesamt,
+        steuererstattungGesamt: avSteuererstattungGesamt,
+        effektiverNettoEinsatzGesamt: avEffektiverNettoEinsatzGesamt,
+        bruttoEndkapital: avBruttoEndkapital,
+        gewinn: avGewinn,
+        abgabenSatz: avAbgabenSatz,
+        steuerBeiRenteneintritt: avSteuerBeiRenteneintritt,
+        nettoEndkapital: avNettoEndkapital,
+        einmalentnahmeBrutto: avEinmalentnahmeBrutto,
+        einmalentnahmeNetto: avEinmalentnahmeNetto,
+        restkapitalBrutto: avRestkapitalBrutto,
+        restkapitalNetto: avRestkapitalNetto,
+        monatsrenteBrutto: avMonatsrenteBrutto,
+        monatsrenteNetto: avMonatsrenteNetto,
+        gesamtAuszahlungNetto: avGesamtAuszahlungNetto,
+      },
+      etf: {
+        sparrateMonat: etfSparrateMonat,
+        einzahlungenGesamt: etfEinzahlungenGesamt,
+        bruttoEndkapital: etfBruttoEndkapital,
+        gewinn: etfGewinn,
+        gewinnAnteil: etfGewinnAnteil,
+        steuerBeiRenteneintritt: etfSteuerBeiRenteneintritt,
+        nettoEndkapital: etfNettoEndkapital,
+        monatsrenteBrutto: etfMonatsrenteBrutto,
+        monatsrenteNetto: etfMonatsrenteNetto,
+        gesamtAuszahlungNetto: etfGesamtAuszahlungNetto,
+      },
+      comparison: {
+        diffNettoEndkapital,
+        diffNettoEndkapitalPct,
+        diffMonatsrenteNetto,
+      },
+      retirementInfo: {
+        gesetzlicheRenteBrutto: p.gesetzlicheRenteBrutto,
+        grvNachKvPvMonat,
+        bavBruttoEndkapital,
+        bavMonatsrenteBrutto,
+        bavMonatsrenteNetto,
+        zvEAlterMonat,
+        zvEAlterJahr,
+      },
+      timeline,
+    };
+  }
+
+  /* ==========================================================================
+     2. Formatierungs- & Persistenz-Hilfen
+     ========================================================================== */
+
+  const eur0Formatter = new Intl.NumberFormat('de-DE', {
+    style: 'currency',
+    currency: 'EUR',
+    maximumFractionDigits: 0,
+  });
+
+  const eur2Formatter = new Intl.NumberFormat('de-DE', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  const pct1Formatter = new Intl.NumberFormat('de-DE', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+
+  function fmtEur(value, decimals = 0) {
+    const raw = Number.isFinite(value) ? value : 0;
+    const safe = Math.abs(raw) < (decimals === 2 ? 0.005 : 0.5) ? 0 : raw;
+    return decimals === 2 ? eur2Formatter.format(safe) : eur0Formatter.format(safe);
+  }
+
+  function fmtSignedEur(value, decimals = 0) {
+    const raw = Number.isFinite(value) ? value : 0;
+    const safe = Math.abs(raw) < (decimals === 2 ? 0.005 : 0.5) ? 0 : raw;
+    const prefix = safe > 0 ? '+' : '';
+    return prefix + fmtEur(safe, decimals);
+  }
+
+  function fmtPct(value) {
+    const safe = Number.isFinite(value) ? value : 0;
+    return `${pct1Formatter.format(safe)} %`;
+  }
+
+  function encodeStateToQuery(state) {
+    const params = new URLSearchParams();
+    for (const key of Object.keys(DEFAULTS)) {
+      if (state[key] !== DEFAULTS[key]) {
+        params.set(key, String(state[key]));
+      }
+    }
+    return params.toString();
+  }
+
+  function decodeStateFromQuery(search) {
+    const params = new URLSearchParams(search || '');
+    const parsed = {};
+    let hasAny = false;
+    for (const key of Object.keys(DEFAULTS)) {
+      if (params.has(key)) {
+        parsed[key] = params.get(key);
+        hasAny = true;
+      }
+    }
+    return hasAny ? parsed : null;
+  }
+
+  function loadInitialState() {
+    if (typeof window === 'undefined') return { ...DEFAULTS };
+
+    const fromQuery = decodeStateFromQuery(window.location.search);
+    if (fromQuery) {
+      return sanitizeInputs(fromQuery);
+    }
+
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        return sanitizeInputs(JSON.parse(saved));
+      }
+    } catch (_) {
+      // localStorage ggf. im privaten Modus deaktiviert
+    }
+
+    return { ...DEFAULTS };
+  }
+
+  function persistState(state) {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (_) {
+      // ignorieren falls Quota/Privacy-Modus
+    }
+
+    try {
+      const query = encodeStateToQuery(state);
+      const nextUrl = query
+        ? `${window.location.pathname}?${query}${window.location.hash}`
+        : `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch (_) {
+      // ignorieren auf file:// o.ä.
+    }
+  }
+
+  /* ==========================================================================
+     3. DOM-Controller & Chart.js-Visualisierung
+     ========================================================================== */
+
+  function initApp() {
+    const form = document.getElementById('calculator-form');
+    if (!form) return;
+
+    let state = loadInitialState();
+    let chartViewMode = 'netto';
+    let timelineChart = null;
+    let breakdownChart = null;
+    let toastTimer = null;
+
+    // Theme initialisieren
+    initTheme();
+
+    // Formular-Werte initial setzen & Slider-Füllung aktualisieren
+    syncStateToForm(state);
+
+    // Event-Listener für alle Formular-Eingaben
+    form.addEventListener('input', (event) => {
+      const target = event.target;
+      if (!target || !target.name && !target.dataset.sync) return;
+
+      if (target.type === 'range' && target.dataset.sync) {
+        const numInput = document.getElementById(target.dataset.sync);
+        if (numInput) numInput.value = target.value;
+        updateRangeTrack(target);
+      } else if (target.type === 'number' && target.id) {
+        const rangeInput = document.getElementById(`${target.id}_range`);
+        if (rangeInput) {
+          rangeInput.value = target.value;
+          updateRangeTrack(rangeInput);
+        }
+      }
+
+      handleFormChange(target.id || target.name);
+    });
+
+    form.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!target) return;
+      handleFormChange(target.id || target.name);
+      // Nach Change auch saubere Normalisierung zurück ins Formular schreiben
+      syncStateToForm(state);
+    });
+
+    // Chart-Ansicht Toggle (Netto / Brutto)
+    document.querySelectorAll('input[name="chartViewMode"]').forEach((radio) => {
+      radio.addEventListener('change', (e) => {
+        chartViewMode = e.target.value === 'brutto' ? 'brutto' : 'netto';
+        const subtitle = document.getElementById('line-chart-subtitle');
+        if (subtitle) {
+          subtitle.textContent =
+            chartViewMode === 'brutto'
+              ? 'Brutto-Depotwert vor nachgelagerten Steuern bis zum Endalter'
+              : 'Kapitalentwicklung nach latenten Steuern bis zum Endalter';
+        }
+        render(calculateScenario(state));
+      });
+    });
+
+    // Alle Akkordeons öffnen/schließen
+    const toggleAccordionsBtn = document.getElementById('btn-toggle-accordions');
+    if (toggleAccordionsBtn) {
+      const updateToggleLabel = () => {
+        const all = Array.from(form.querySelectorAll('details.accordion'));
+        const allOpen = all.every((el) => el.open);
+        toggleAccordionsBtn.textContent = allOpen ? 'Alle schließen' : 'Alle öffnen';
+      };
+      updateToggleLabel();
+      toggleAccordionsBtn.addEventListener('click', () => {
+        const all = Array.from(form.querySelectorAll('details.accordion'));
+        const allOpen = all.every((el) => el.open);
+        all.forEach((el) => {
+          el.open = !allOpen;
+        });
+        updateToggleLabel();
+      });
+      form.querySelectorAll('details.accordion').forEach((el) => {
+        el.addEventListener('toggle', updateToggleLabel);
+      });
+    }
+
+    // Button: Szenario-Link kopieren
+    const copyBtn = document.getElementById('btn-copy-link');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        persistState(state);
+        const url = window.location.href;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+          } else {
+            const temp = document.createElement('input');
+            temp.value = url;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+          }
+          showToast('Szenario-Link in die Zwischenablage kopiert');
+        } catch (_) {
+          showToast('URL in der Adresszeile aktualisiert');
+        }
+      });
+    }
+
+    // Button: Auf Standardwerte zurücksetzen
+    const resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        state = { ...DEFAULTS };
+        try {
+          window.localStorage.removeItem(STORAGE_KEY);
+        } catch (_) {
+          // ignorieren
+        }
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Auf Standardwerte zurückgesetzt');
+      });
+    }
+
+    // Button: Drucken / PDF
+    const printBtn = document.getElementById('btn-print');
+    if (printBtn) {
+      printBtn.addEventListener('click', () => window.print());
+    }
+
+    // Button: Light / Dark Theme Toggle
+    const themeBtn = document.getElementById('btn-theme');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const current = document.documentElement.getAttribute('data-theme') || 'light';
+        const next = current === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        render(calculateScenario(state));
+      });
+    }
+
+    // Initiales Rendering
+    render(calculateScenario(state));
+
+    // Falls Chart.js-CDN oder Layout erst beim window-load vollständig bereit ist, einmalig nachziehen
+    window.addEventListener('load', () => {
+      if (!timelineChart || !breakdownChart) {
+        render(calculateScenario(state));
+      }
+    });
+
+    /* ---------- Interne Hilfsfunktionen ---------- */
+
+    function initTheme() {
+      let saved = null;
+      try {
+        saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      } catch (_) {
+        // ignorieren
+      }
+      if (saved === 'dark' || saved === 'light') {
+        applyTheme(saved);
+      } else {
+        const prefersDark =
+          window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        applyTheme(prefersDark ? 'dark' : 'light');
+      }
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      } catch (_) {
+        // ignorieren
+      }
+    }
+
+    function readFormValues() {
+      const raw = {};
+      for (const key of Object.keys(DEFAULTS)) {
+        if (key === 'vergleichsmodus' || key === 'kaufkraftModus') {
+          const checked = form.querySelector(`input[name="${key}"]:checked`);
+          raw[key] = checked ? checked.value : DEFAULTS[key];
+        } else if (key === 'guenstigerpruefungAktiv') {
+          const el = document.getElementById(key);
+          raw[key] = el ? el.checked : DEFAULTS[key];
+        } else {
+          const el = document.getElementById(key);
+          raw[key] = el ? el.value : DEFAULTS[key];
+        }
+      }
+      return raw;
+    }
+
+    function handleFormChange(changedKey) {
+      const raw = readFormValues();
+      const next = sanitizeInputs(raw);
+
+      // Dynamische Alters-Untergrenzen für Renten- und Endalter direkt angleichen
+      if (changedKey === 'aktuellesAlter' || changedKey === 'aktuellesAlter_range') {
+        if (next.rentenAlter <= next.aktuellesAlter) {
+          next.rentenAlter = next.aktuellesAlter + 1;
+        }
+        if (next.endAlter <= next.rentenAlter) {
+          next.endAlter = next.rentenAlter + 1;
+        }
+      }
+      if (changedKey === 'rentenAlter' || changedKey === 'rentenAlter_range') {
+        if (next.endAlter <= next.rentenAlter) {
+          next.endAlter = next.rentenAlter + 1;
+        }
+      }
+
+      state = next;
+      updateDynamicAgeConstraints(state);
+      persistState(state);
+      render(calculateScenario(state));
+    }
+
+    function updateDynamicAgeConstraints(s) {
+      const rentenInput = document.getElementById('rentenAlter');
+      const rentenRange = document.getElementById('rentenAlter_range');
+      const endInput = document.getElementById('endAlter');
+      const endRange = document.getElementById('endAlter_range');
+
+      const minRenten = s.aktuellesAlter + 1;
+      const minEnd = s.rentenAlter + 1;
+
+      if (rentenInput) rentenInput.min = String(minRenten);
+      if (rentenRange) {
+        rentenRange.min = String(minRenten);
+        if (Number(rentenRange.max) < s.rentenAlter) rentenRange.max = String(s.rentenAlter);
+      }
+      if (endInput) endInput.min = String(minEnd);
+      if (endRange) {
+        endRange.min = String(minEnd);
+        if (Number(endRange.max) < s.endAlter) endRange.max = String(s.endAlter);
+      }
+
+      // Falls Alters-Werte geklemmt wurden, Felder synchronisieren
+      if (rentenInput && Number(rentenInput.value) !== s.rentenAlter) {
+        rentenInput.value = String(s.rentenAlter);
+      }
+      if (rentenRange) {
+        rentenRange.value = String(s.rentenAlter);
+        updateRangeTrack(rentenRange);
+      }
+      if (endInput && Number(endInput.value) !== s.endAlter) {
+        endInput.value = String(s.endAlter);
+      }
+      if (endRange) {
+        endRange.value = String(s.endAlter);
+        updateRangeTrack(endRange);
+      }
+    }
+
+    function syncStateToForm(s) {
+      updateDynamicAgeConstraints(s);
+
+      for (const key of Object.keys(DEFAULTS)) {
+        if (key === 'vergleichsmodus' || key === 'kaufkraftModus') {
+          const radio = form.querySelector(`input[name="${key}"][value="${s[key]}"]`);
+          if (radio) radio.checked = true;
+        } else if (key === 'guenstigerpruefungAktiv') {
+          const el = document.getElementById(key);
+          if (el) el.checked = Boolean(s[key]);
+        } else {
+          const el = document.getElementById(key);
+          if (el) {
+            el.value = String(s[key]);
+          }
+          const range = document.getElementById(`${key}_range`);
+          if (range) {
+            range.value = String(s[key]);
+            updateRangeTrack(range);
+          }
+        }
+      }
+    }
+
+    function updateRangeTrack(rangeEl) {
+      const min = Number(rangeEl.min) || 0;
+      const max = Number(rangeEl.max) || 100;
+      const val = Number(rangeEl.value) || 0;
+      const pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+      rangeEl.style.setProperty('--range-pct', `${pct}%`);
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      if (!toast) return;
+      toast.textContent = message;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.hidden = true;
+      }, 2600);
+    }
+
+    /* ---------- Dashboard Rendering ---------- */
+
+    function render(res) {
+      renderSidebarSummaries(res);
+      renderStatusBar(res);
+      renderKpis(res);
+      renderRetirementInfo(res);
+      renderDetailTable(res);
+      renderCharts(res);
+    }
+
+    function renderSidebarSummaries(res) {
+      const { inputs: p, horizon, foerderung } = res;
+      setText(
+        'sidebar-horizon-meta',
+        `Ansparphase: ${horizon.ansparJahre} J. · Entnahme: ${horizon.entnahmeJahre} J.`
+      );
+      setText('summary-group-a', `${p.aktuellesAlter} → ${p.rentenAlter} → ${p.endAlter} J.`);
+      setText('summary-group-b', `${pct1Formatter.format(p.grenzsteuerHeute)} % GSt.`);
+      setText(
+        'summary-group-c',
+        `${fmtEur(p.eigenbeitragMonat)}/M. · ${fmtEur(foerderung.zulageGesamt)} Zul.`
+      );
+      setText(
+        'summary-group-d',
+        p.vergleichsmodus === 'netto' ? 'Netto-Einsatz' : 'Gleicher Beitrag'
+      );
+      setText(
+        'summary-group-e',
+        `${pct1Formatter.format(p.renditeAnspar)} % / ${pct1Formatter.format(p.renditeAuszahlung)} %`
+      );
+      setText('summary-group-f', `${pct1Formatter.format(p.grenzsteuerAlter)} % GSt.`);
+    }
+
+    function renderStatusBar(res) {
+      const { inputs: p, foerderung, etf } = res;
+      const zulageMonat = foerderung.zulageGesamt / 12;
+      setText(
+        'pill-av-rate',
+        `${fmtEur(p.eigenbeitragMonat)} Eigenbeitrag + ${fmtEur(zulageMonat, 2)} Zulage/M.`
+      );
+      const modeText =
+        p.vergleichsmodus === 'netto' ? 'gleicher Netto-Einsatz' : 'gleicher monatlicher Beitrag';
+      setText('pill-etf-rate', `${fmtEur(etf.sparrateMonat, 2)}/M. (${modeText})`);
+
+      const modeBadge = document.getElementById('pill-inflation-mode');
+      if (modeBadge) {
+        modeBadge.textContent =
+          p.kaufkraftModus === 'real'
+            ? `Real · Kaufkraft heute (${pct1Formatter.format(p.inflation)} % Inflation)`
+            : 'Nominalwerte';
+      }
+    }
+
+    function renderKpis(res) {
+      const { inputs: p, horizon, foerderung, av, etf, comparison } = res;
+
+      // KPI 1: Netto-Endkapital
+      setText('kpi-av-netto', fmtEur(av.nettoEndkapital));
+      setText('kpi-etf-netto', fmtEur(etf.nettoEndkapital));
+      setText('kpi-netto-foot', `Nach Steuerabzug mit ${p.rentenAlter} Jahren`);
+
+      // KPI 2: Netto-Vorsprung
+      const diff = comparison.diffNettoEndkapital;
+      const advCard = document.getElementById('kpi-advantage-card');
+      const badge = document.getElementById('kpi-diff-pct');
+      const winnerText = document.getElementById('kpi-winner-text');
+
+      setText('kpi-diff-abs', fmtSignedEur(diff));
+
+      if (advCard) {
+        advCard.classList.remove('winner-av', 'winner-etf', 'winner-tie');
+        if (diff > 0.5) advCard.classList.add('winner-av');
+        else if (diff < -0.5) advCard.classList.add('winner-etf');
+        else advCard.classList.add('winner-tie');
+      }
+
+      if (badge) {
+        badge.classList.remove('is-negative', 'is-neutral');
+        if (comparison.diffNettoEndkapitalPct === null) {
+          badge.textContent = 'Nur AV > 0 €';
+        } else if (Math.abs(diff) <= 0.5) {
+          badge.textContent = '0,0 %';
+          badge.classList.add('is-neutral');
+        } else {
+          const sign = comparison.diffNettoEndkapitalPct > 0 ? '+' : '';
+          badge.textContent = `${sign}${fmtPct(comparison.diffNettoEndkapitalPct)}`;
+          if (diff < 0) badge.classList.add('is-negative');
+        }
+      }
+
+      if (winnerText) {
+        if (diff > 0.5) winnerText.textContent = 'Vorteil AV-Depot';
+        else if (diff < -0.5) winnerText.textContent = 'Vorteil Privates ETF-Depot';
+        else winnerText.textContent = 'Gleichstand';
+      }
+
+      // KPI 3: Monatliche Netto-Zusatzrente
+      setText('kpi-av-rente', `${fmtEur(av.monatsrenteNetto)} / M.`);
+      setText('kpi-etf-rente', `${fmtEur(etf.monatsrenteNetto)} / M.`);
+      const lumpNote =
+        p.einmalentnahmeProzent > 0
+          ? `zzgl. ${fmtEur(av.einmalentnahmeNetto)} AV-Einmalentnahme`
+          : `Entnahme über ${horizon.entnahmeJahre} Jahre (bis Alter ${p.endAlter})`;
+      setText('kpi-rente-foot', lumpNote);
+
+      // KPI 4: Netto-Einsatz & Förderung
+      setText('kpi-netto-einsatz', `${fmtEur(foerderung.effektiverNettoEinsatzMonat, 2)} / M.`);
+      setText('kpi-foerderung-jahr', `${fmtEur(foerderung.foerderungJahr)} / J.`);
+      setText(
+        'kpi-foerderung-foot',
+        `${fmtEur(foerderung.zulageGesamt)} Zulage + ${fmtEur(foerderung.steuererstattungJahr)} Steuererstattung (${fmtPct(foerderung.foerderquotePct)})`
+      );
+    }
+
+    function renderRetirementInfo(res) {
+      const { foerderung, av, retirementInfo } = res;
+      setText(
+        'info-grv',
+        `${fmtEur(retirementInfo.gesetzlicheRenteBrutto)} / ${fmtEur(retirementInfo.grvNachKvPvMonat)} / M.`
+      );
+      setText(
+        'info-bav',
+        `${fmtEur(retirementInfo.bavMonatsrenteBrutto)} / ${fmtEur(retirementInfo.bavMonatsrenteNetto)} / M.`
+      );
+      setText(
+        'info-zve',
+        `${fmtEur(retirementInfo.zvEAlterMonat)} / M. (${fmtEur(retirementInfo.zvEAlterJahr)} / J.)`
+      );
+      setText('info-bav-cap', fmtEur(retirementInfo.bavBruttoEndkapital));
+      setText('info-eff-tax-today', fmtPct(foerderung.steuersatzHeuteEffektiv * 100));
+      setText('info-eff-tax-retire', fmtPct(av.abgabenSatz * 100));
+    }
+
+    function renderDetailTable(res) {
+      const tbody = document.getElementById('detail-table-body');
+      if (!tbody) return;
+
+      const { inputs: p, horizon, foerderung, av, etf } = res;
+
+      const rows = [
+        { section: `Ansparphase (${horizon.ansparJahre} Jahre · Alter ${p.aktuellesAlter}–${p.rentenAlter})` },
+        {
+          label: 'Monatlicher Eigenbeitrag (brutto)',
+          sub: 'Überweisung vom Girokonto vor Steuererstattung',
+          avVal: p.eigenbeitragMonat,
+          etfVal: etf.sparrateMonat,
+          decimals: 2,
+          suffix: ' / M.',
+          invertDiff: true,
+        },
+        {
+          label: 'Effektiver Netto-Einsatz pro Monat',
+          sub: 'Nach Abzug der jährlichen Steuererstattung (Günstigerprüfung)',
+          avVal: foerderung.effektiverNettoEinsatzMonat,
+          etfVal: etf.sparrateMonat,
+          decimals: 2,
+          suffix: ' / M.',
+          invertDiff: true,
+        },
+        {
+          label: 'Summe eigene Einzahlungen (Ansparphase)',
+          avVal: av.eigenbeitraegeGesamt,
+          etfVal: etf.einzahlungenGesamt,
+          invertDiff: true,
+        },
+        {
+          label: 'Staatliche Zulagen (gesamt)',
+          sub: `${fmtEur(foerderung.zulageGesamt)} pro Jahr`,
+          avVal: av.zulagenGesamt,
+          etfVal: 0,
+        },
+        {
+          label: 'Steuererstattung heute (gesamt)',
+          sub: p.guenstigerpruefungAktiv
+            ? `${fmtEur(foerderung.steuererstattungJahr)} pro Jahr (Günstigerprüfung aktiv)`
+            : 'Günstigerprüfung deaktiviert',
+          avVal: av.steuererstattungGesamt,
+          etfVal: 0,
+        },
+        {
+          label: 'Effektiver Netto-Einsatz gesamt',
+          avVal: av.effektiverNettoEinsatzGesamt,
+          etfVal: etf.einzahlungenGesamt,
+          invertDiff: true,
+        },
+
+        { section: `Renteneintritt (Alter ${p.rentenAlter})` },
+        {
+          label: 'Brutto-Endkapital bei Renteneintritt',
+          avVal: av.bruttoEndkapital,
+          etfVal: etf.bruttoEndkapital,
+        },
+        {
+          label: 'Wertzuwachs / Kapitalertrag (brutto)',
+          sub: `ETF-Gewinnanteil: ${fmtPct(etf.gewinnAnteil * 100)}`,
+          avVal: av.gewinn,
+          etfVal: etf.gewinn,
+        },
+        {
+          label: 'Steuern & Abgaben im Alter',
+          sub: `AV: ${fmtPct(av.abgabenSatz * 100)} auf 100 % · ETF: ${fmtPct(p.abgeltungsteuer)} nach ${p.teilfreistellung} % TFS`,
+          avVal: -av.steuerBeiRenteneintritt,
+          etfVal: -etf.steuerBeiRenteneintritt,
+        },
+        {
+          label: 'Netto-Endkapital bei Renteneintritt',
+          avVal: av.nettoEndkapital,
+          etfVal: etf.nettoEndkapital,
+          highlight: true,
+        },
+
+        { section: `Entnahmephase (${horizon.entnahmeJahre} Jahre · Alter ${p.rentenAlter}–${p.endAlter})` },
+        {
+          label: 'Einmalentnahme netto bei Renteneintritt',
+          sub: `AV-Depot: ${p.einmalentnahmeProzent} % Einmalentnahme gewählt`,
+          avVal: av.einmalentnahmeNetto,
+          etfVal: 0,
+        },
+        {
+          label: 'Monatliche Netto-Zusatzrente',
+          sub: `Schrittweise Entnahme bei ${fmtPct(p.renditeAuszahlung)} Bruttorendite p.a.`,
+          avVal: av.monatsrenteNetto,
+          etfVal: etf.monatsrenteNetto,
+          decimals: 2,
+          suffix: ' / M.',
+          highlight: true,
+        },
+        {
+          label: 'Summe aller Netto-Auszahlungen',
+          sub: 'Einmalentnahme netto + alle monatlichen Netto-Renten',
+          avVal: av.gesamtAuszahlungNetto,
+          etfVal: etf.gesamtAuszahlungNetto,
+        },
+      ];
+
+      tbody.innerHTML = rows
+        .map((row) => {
+          if (row.section) {
+            return `<tr class="row-section"><td colspan="4">${escapeHtml(row.section)}</td></tr>`;
+          }
+          const dec = row.decimals || 0;
+          const suffix = row.suffix || '';
+          const diff = row.avVal - row.etfVal;
+          let diffClass = 'diff-zero';
+          if (Math.abs(diff) > 0.01) {
+            const isFavorable = row.invertDiff ? diff < 0 : diff > 0;
+            diffClass = isFavorable ? 'diff-pos' : 'diff-neg';
+          }
+
+          return `
+            <tr class="${row.highlight ? 'row-highlight' : ''}">
+              <td>
+                ${escapeHtml(row.label)}
+                ${row.sub ? `<span class="row-sub">${escapeHtml(row.sub)}</span>` : ''}
+              </td>
+              <td class="num">${fmtEur(row.avVal, dec)}${suffix}</td>
+              <td class="num">${fmtEur(row.etfVal, dec)}${suffix}</td>
+              <td class="num ${diffClass}">${fmtSignedEur(diff, dec)}${suffix}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    /* ---------- Chart.js Integration & Offline-Fallback ---------- */
+
+    function getChartPalette() {
+      const styles = getComputedStyle(document.documentElement);
+      const getVar = (name) => styles.getPropertyValue(name).trim();
+      return {
+        av: getVar('--av-color') || '#059669',
+        etf: getVar('--etf-color') || '#2563eb',
+        tax: getVar('--tax-color') || '#e11d48',
+        text: getVar('--text-secondary') || '#475569',
+        textStrong: getVar('--text-primary') || '#0f172a',
+        grid: getVar('--border') || '#e2e8f0',
+        surface: getVar('--bg-surface') || '#ffffff',
+      };
+    }
+
+    const retirementMarkerPlugin = {
+      id: 'retirementMarker',
+      afterDatasetsDraw(chart, _args, pluginOptions) {
+        const idx = pluginOptions && pluginOptions.retirementIndex;
+        if (typeof idx !== 'number' || idx < 0) return;
+
+        const { ctx, chartArea, scales } = chart;
+        if (!chartArea || !scales.x) return;
+
+        const xPos = scales.x.getPixelForValue(idx);
+        if (!Number.isFinite(xPos)) return;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = pluginOptions.color || '#64748b';
+        ctx.moveTo(xPos, chartArea.top);
+        ctx.lineTo(xPos, chartArea.bottom);
+        ctx.stroke();
+
+        // Label Pill
+        const label = pluginOptions.label || 'Renteneintritt';
+        ctx.setLineDash([]);
+        ctx.font = '600 11px Inter, sans-serif';
+        const textWidth = ctx.measureText(label).width;
+        const padX = 8;
+        const boxW = textWidth + padX * 2;
+        const boxH = 22;
+        const boxX = clamp(xPos - boxW / 2, chartArea.left + 2, chartArea.right - boxW - 2);
+        const boxY = chartArea.top + 6;
+
+        ctx.fillStyle = pluginOptions.bgColor || '#ffffff';
+        ctx.strokeStyle = pluginOptions.color || '#64748b';
+        ctx.lineWidth = 1;
+        roundRect(ctx, boxX, boxY, boxW, boxH, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = pluginOptions.textColor || '#0f172a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, boxX + boxW / 2, boxY + boxH / 2);
+        ctx.restore();
+      },
+    };
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function showChartFallbacks(stateLabel) {
+      const fallbacks = document.querySelectorAll('.chart-offline-fallback');
+      const timelineCanvas = document.getElementById('timeline-chart');
+      const breakdownCanvas = document.getElementById('breakdown-chart');
+      fallbacks.forEach((el) => {
+        el.hidden = false;
+        if (el.parentElement) el.parentElement.dataset.chartState = stateLabel;
+      });
+      if (timelineCanvas) timelineCanvas.style.display = 'none';
+      if (breakdownCanvas) breakdownCanvas.style.display = 'none';
+    }
+
+    function renderCharts(res) {
+      const fallbacks = document.querySelectorAll('.chart-offline-fallback');
+      const timelineCanvas = document.getElementById('timeline-chart');
+      const breakdownCanvas = document.getElementById('breakdown-chart');
+
+      const ChartCtor =
+        typeof window.Chart === 'function'
+          ? window.Chart
+          : window.Chart && typeof window.Chart.Chart === 'function'
+            ? window.Chart.Chart
+            : null;
+
+      if (!ChartCtor) {
+        showChartFallbacks('offline');
+        return;
+      }
+
+      fallbacks.forEach((el) => {
+        el.hidden = true;
+        if (el.parentElement) el.parentElement.dataset.chartState = 'active';
+      });
+      if (timelineCanvas) timelineCanvas.style.display = 'block';
+      if (breakdownCanvas) breakdownCanvas.style.display = 'block';
+
+      try {
+        const palette = getChartPalette();
+        renderTimelineChart(ChartCtor, timelineCanvas, res, palette);
+        renderBreakdownChart(ChartCtor, breakdownCanvas, res, palette);
+      } catch (err) {
+        console.error('Chart.js konnte nicht initialisiert werden:', err);
+        showChartFallbacks('error');
+      }
+    }
+
+    function renderTimelineChart(ChartCtor, canvas, res, palette) {
+      if (!canvas) return;
+      const labels = res.timeline.map((pt) => `${pt.age} J.`);
+      const avData = res.timeline.map((pt) =>
+        Math.round(chartViewMode === 'brutto' ? pt.avBrutto : pt.avNetto)
+      );
+      const etfData = res.timeline.map((pt) =>
+        Math.round(chartViewMode === 'brutto' ? pt.etfBrutto : pt.etfNetto)
+      );
+      const retirementIndex = res.timeline.findIndex((pt) => pt.age === res.inputs.rentenAlter);
+
+      const markerConfig = {
+        retirementIndex,
+        label: `Renteneintritt (${res.inputs.rentenAlter} J.)`,
+        color: palette.text,
+        bgColor: palette.surface,
+        textColor: palette.textStrong,
+      };
+
+      if (!timelineChart) {
+        if (typeof ChartCtor.getChart === 'function') {
+          const existing = ChartCtor.getChart(canvas);
+          if (existing) existing.destroy();
+        }
+        timelineChart = new ChartCtor(canvas, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'AV-Depot (2027)',
+                data: avData,
+                borderColor: palette.av,
+                backgroundColor: hexToRgba(palette.av, 0.12),
+                borderWidth: 2.5,
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                fill: true,
+                tension: 0.2,
+              },
+              {
+                label: 'Privates ETF-Depot',
+                data: etfData,
+                borderColor: palette.etf,
+                backgroundColor: hexToRgba(palette.etf, 0.08),
+                borderWidth: 2.5,
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                fill: true,
+                tension: 0.2,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                position: 'top',
+                align: 'end',
+                labels: {
+                  color: palette.text,
+                  usePointStyle: true,
+                  boxWidth: 8,
+                  padding: 16,
+                  font: { family: 'Inter, sans-serif', size: 12, weight: '600' },
+                },
+              },
+              tooltip: {
+                backgroundColor: palette.surface,
+                titleColor: palette.textStrong,
+                bodyColor: palette.text,
+                borderColor: palette.grid,
+                borderWidth: 1,
+                padding: 10,
+                callbacks: {
+                  title: (items) => (items[0] ? `Alter ${items[0].label}` : ''),
+                  label: (ctx) => ` ${ctx.dataset.label}: ${fmtEur(ctx.parsed.y)}`,
+                },
+              },
+              retirementMarker: markerConfig,
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { color: palette.text, maxTicksLimit: 10, font: { size: 11 } },
+              },
+              y: {
+                beginAtZero: true,
+                grace: '14%',
+                grid: { color: palette.grid },
+                ticks: {
+                  color: palette.text,
+                  font: { size: 11 },
+                  callback: (val) => formatCompactEur(val),
+                },
+              },
+            },
+          },
+          plugins: [retirementMarkerPlugin],
+        });
+      } else {
+        timelineChart.data.labels = labels;
+        timelineChart.data.datasets[0].data = avData;
+        timelineChart.data.datasets[0].borderColor = palette.av;
+        timelineChart.data.datasets[0].backgroundColor = hexToRgba(palette.av, 0.12);
+        timelineChart.data.datasets[1].data = etfData;
+        timelineChart.data.datasets[1].borderColor = palette.etf;
+        timelineChart.data.datasets[1].backgroundColor = hexToRgba(palette.etf, 0.08);
+
+        timelineChart.options.plugins.legend.labels.color = palette.text;
+        timelineChart.options.plugins.tooltip.backgroundColor = palette.surface;
+        timelineChart.options.plugins.tooltip.titleColor = palette.textStrong;
+        timelineChart.options.plugins.tooltip.bodyColor = palette.text;
+        timelineChart.options.plugins.tooltip.borderColor = palette.grid;
+        timelineChart.options.plugins.retirementMarker = markerConfig;
+        timelineChart.options.scales.x.ticks.color = palette.text;
+        timelineChart.options.scales.y.ticks.color = palette.text;
+        timelineChart.options.scales.y.grid.color = palette.grid;
+
+        timelineChart.update('none');
+      }
+    }
+
+    function renderBreakdownChart(ChartCtor, canvas, res, palette) {
+      if (!canvas) return;
+      const nettoData = [Math.round(res.av.nettoEndkapital), Math.round(res.etf.nettoEndkapital)];
+      const taxData = [
+        Math.round(res.av.steuerBeiRenteneintritt),
+        Math.round(res.etf.steuerBeiRenteneintritt),
+      ];
+
+      if (!breakdownChart) {
+        if (typeof ChartCtor.getChart === 'function') {
+          const existing = ChartCtor.getChart(canvas);
+          if (existing) existing.destroy();
+        }
+        breakdownChart = new ChartCtor(canvas, {
+          type: 'bar',
+          data: {
+            labels: ['AV-Depot (2027)', 'Privates ETF-Depot'],
+            datasets: [
+              {
+                label: 'Verbleibendes Netto-Endkapital',
+                data: nettoData,
+                backgroundColor: [palette.av, palette.etf],
+                borderRadius: { bottomLeft: 6, bottomRight: 6 },
+                maxBarThickness: 68,
+              },
+              {
+                label: 'Steuerlast im Alter',
+                data: taxData,
+                backgroundColor: hexToRgba(palette.tax, 0.78),
+                borderRadius: { topLeft: 6, topRight: 6 },
+                maxBarThickness: 68,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                position: 'top',
+                align: 'start',
+                labels: {
+                  color: palette.text,
+                  usePointStyle: true,
+                  boxWidth: 8,
+                  padding: 14,
+                  font: { family: 'Inter, sans-serif', size: 12, weight: '600' },
+                },
+              },
+              tooltip: {
+                backgroundColor: palette.surface,
+                titleColor: palette.textStrong,
+                bodyColor: palette.text,
+                borderColor: palette.grid,
+                borderWidth: 1,
+                padding: 10,
+                callbacks: {
+                  label: (ctx) => ` ${ctx.dataset.label}: ${fmtEur(ctx.parsed.y)}`,
+                  footer: (items) => {
+                    const total = items.reduce((acc, item) => acc + item.parsed.y, 0);
+                    return `Brutto-Endkapital: ${fmtEur(total)}`;
+                  },
+                },
+              },
+            },
+            scales: {
+              x: {
+                stacked: true,
+                grid: { display: false },
+                ticks: { color: palette.textStrong, font: { size: 12, weight: '600' } },
+              },
+              y: {
+                stacked: true,
+                beginAtZero: true,
+                grid: { color: palette.grid },
+                ticks: {
+                  color: palette.text,
+                  font: { size: 11 },
+                  callback: (val) => formatCompactEur(val),
+                },
+              },
+            },
+          },
+        });
+      } else {
+        breakdownChart.data.datasets[0].data = nettoData;
+        breakdownChart.data.datasets[0].backgroundColor = [palette.av, palette.etf];
+        breakdownChart.data.datasets[1].data = taxData;
+        breakdownChart.data.datasets[1].backgroundColor = hexToRgba(palette.tax, 0.78);
+
+        breakdownChart.options.plugins.legend.labels.color = palette.text;
+        breakdownChart.options.plugins.tooltip.backgroundColor = palette.surface;
+        breakdownChart.options.plugins.tooltip.titleColor = palette.textStrong;
+        breakdownChart.options.plugins.tooltip.bodyColor = palette.text;
+        breakdownChart.options.plugins.tooltip.borderColor = palette.grid;
+        breakdownChart.options.scales.x.ticks.color = palette.textStrong;
+        breakdownChart.options.scales.y.ticks.color = palette.text;
+        breakdownChart.options.scales.y.grid.color = palette.grid;
+
+        breakdownChart.update('none');
+      }
+    }
+
+    function setText(id, text) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    }
+
+    function formatCompactEur(val) {
+      if (Math.abs(val) >= 1000) {
+        return `${Math.round(val / 1000).toLocaleString('de-DE')} T€`;
+      }
+      return `${Math.round(val)} €`;
+    }
+
+    function hexToRgba(color, alpha) {
+      const hex = color.replace('#', '');
+      if (hex.length !== 6) return color;
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+  }
+
+  // Browser-Initialisierung
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  }
+
+  // Export für automatisierte Tests (Node.js) und globale Debugging-Inspektion
+  const api = {
+    DEFAULTS,
+    sanitizeInputs,
+    toRealRate,
+    futureValueMonthly,
+    annuityMonthly,
+    remainingAnnuityBalance,
+    calculateScenario,
+    encodeStateToQuery,
+    decodeStateFromQuery,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  } else if (globalScope) {
+    globalScope.AVDepotCalculator = api;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
