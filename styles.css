@@ -456,6 +456,10 @@ input[type="number"] {
   gap: 0.35rem;
 }
 
+.field[hidden] {
+  display: none;
+}
+
 .field-top {
   display: flex;
   align-items: center;

@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261218-fifo1">
+  <link rel="stylesheet" href="styles.css?v=20261218-tax2026">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
-  <script src="app.js?v=20261218-fifo1" defer></script>
+  <script src="app.js?v=20261218-tax2026" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -151,6 +151,21 @@
                 </div>
               </div>
               <input type="range" id="anzahlKinder_range" data-sync="anzahlKinder" min="0" max="10" step="1" value="0" aria-label="Anzahl Kinder Slider">
+            </div>
+
+            <div class="field" id="field-kinderzulage-jahre" hidden>
+              <div class="field-top">
+                <div class="label-with-info">
+                  <label for="kinderzulageJahre">Kinderzulagen-Bezugsdauer</label>
+                  <button type="button" class="info-btn" data-info="kinderzulageJahre" aria-label="Erklärung: Kinderzulagen-Bezugsdauer">i</button>
+                </div>
+                <div class="number-wrap">
+                  <input type="number" id="kinderzulageJahre" name="kinderzulageJahre" min="1" max="25" step="1" value="20">
+                  <span class="unit">J.</span>
+                </div>
+              </div>
+              <input type="range" id="kinderzulageJahre_range" data-sync="kinderzulageJahre" min="1" max="25" step="1" value="20" aria-label="Kinderzulagen-Bezugsdauer Slider">
+              <p class="field-hint">Nur solange Kindergeld bezogen wird (max. bis 25. Lebensjahr).</p>
             </div>
           </div>
         </details>
@@ -298,6 +313,13 @@
                 </div>
                 <button type="button" id="btn-eigenbeitrag-cap" class="inline-reset-btn">Auf 150 €</button>
               </div>
+              <div class="field-warning-box" id="eigenbeitrag-min-warning" role="status" hidden>
+                <div class="field-warning-copy">
+                  <span class="field-warning-icon" aria-hidden="true">⚠</span>
+                  <p id="eigenbeitrag-min-warning-text"></p>
+                </div>
+                <button type="button" id="btn-eigenbeitrag-min" class="inline-reset-btn">Auf 10 €</button>
+              </div>
             </div>
 
             <div class="field field-statutory is-locked" data-statutory="true">
@@ -343,7 +365,7 @@
                 </div>
               </div>
               <input type="range" id="kinderzulageProKind_range" data-sync="kinderzulageProKind" min="0" max="600" step="10" value="300" aria-label="Kinderzulage Slider" disabled>
-              <p class="field-hint">Wird ab ≥ 300 € Eigenbeitrag pro Jahr gewährt.</p>
+              <p class="field-hint">1 € je 1 € Eigenbeitrag, max. 300 €/Kind (ab 120 €/J. Mindestbeitrag).</p>
             </div>
 
             <div class="field field-toggle">
@@ -483,8 +505,9 @@
             <div class="field">
               <div class="field-top">
                 <div class="label-with-info">
-                  <label for="sparerPauschbetrag">Sparer-Pauschbetrag im Alter</label>
-                  <button type="button" class="info-btn" data-info="sparerPauschbetrag" aria-label="Erklärung: Sparer-Pauschbetrag im Alter">i</button>
+                  <label for="sparerPauschbetrag">Sparer-Pauschbetrag</label>
+                  <span class="statutory-badge badge-auto-active" id="sparer-pauschbetrag-badge">Auto</span>
+                  <button type="button" class="info-btn" data-info="sparerPauschbetrag" aria-label="Erklärung: Sparer-Pauschbetrag">i</button>
                 </div>
                 <div class="number-wrap wide">
                   <input type="number" id="sparerPauschbetrag" name="sparerPauschbetrag" min="0" max="2000" step="50" value="1000">
@@ -492,6 +515,24 @@
                 </div>
               </div>
               <input type="range" id="sparerPauschbetrag_range" data-sync="sparerPauschbetrag" min="0" max="2000" step="50" value="1000" aria-label="Sparer-Pauschbetrag Slider">
+              <div class="field-hint-row">
+                <p class="field-hint" id="sparer-pauschbetrag-hint">Auto (§ 20 Abs. 9 EStG): 1.000 €/J. (Einzelveranlagung).</p>
+                <button type="button" id="btn-sparer-pauschbetrag-auto" class="inline-reset-btn" hidden>↺ Auto</button>
+              </div>
+            </div>
+
+            <div class="field field-toggle">
+              <div class="toggle-copy">
+                <div class="label-with-info">
+                  <label for="pauschbetragAnsparFrei">Pauschbetrag in Ansparphase frei</label>
+                  <button type="button" class="info-btn" data-info="pauschbetragAnsparFrei" aria-label="Erklärung: Sparer-Pauschbetrag in der Ansparphase">i</button>
+                </div>
+                <span class="field-hint" id="pauschbetrag-anspar-hint">Deckt die Vorabpauschale in frühen Sparjahren steuerfrei ab</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="pauschbetragAnsparFrei" name="pauschbetragAnsparFrei" checked>
+                <span class="switch-track"></span>
+              </label>
             </div>
           </div>
         </details>
@@ -854,7 +895,7 @@
               <dd id="info-eff-tax-today">—</dd>
             </div>
             <div class="metric-item">
-              <dt>Abgabenlast AV-Depot im Alter (ESt + KV/PV)</dt>
+              <dt>Abgabenlast AV-Depot im Alter (ESt + KiSt + KV/PV)</dt>
               <dd id="info-eff-tax-retire">—</dd>
             </div>
           </dl>

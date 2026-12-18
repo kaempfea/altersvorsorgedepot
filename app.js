@@ -14,9 +14,14 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v8';
+  const STORAGE_KEY = 'av_depot_rechner_state_v9';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
   const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
+  const AV_MINDESTEIGENBEITRAG_JAHR = 120; // Altersvorsorgereformgesetz (BGBl. 2026 I Nr. 156)
+  const AV_BERUFSEINSTEIGERBONUS = 200; // Einmalig bei Abschluss < 25 J.
+  const AV_STEUERBEGUENSTIGT_MAX_JAHR = 6840; // Max. steuerbegünstigte Einzahlung/J. im AV-Mantel
+  const BAV_KV_FREIBETRAG_2026 = 197.75; // § 226 Abs. 2 SGB V (1/20 Bezugsgröße 3.955 €)
+  const BAV_KV_GESAMT_RATE = 0.171; // 14,6 % allg. KV + 2,5 % Ø Zusatzbeitrag 2026
 
   const BUNDESLAENDER = Object.freeze({
     BW: { name: 'Baden-Württemberg', kist: 8, pvExtra: 0 },
@@ -43,6 +48,7 @@
     rentenAlter: 67,
     endAlter: 85,
     anzahlKinder: 0,
+    kinderzulageJahre: 20,
 
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: 100000,
@@ -72,7 +78,9 @@
     teilfreistellung: 30,
     steuerDragAuto: true,
     steuerDrag: 0.17,
+    sparerPauschbetragAuto: true,
     sparerPauschbetrag: 1000,
+    pauschbetragAnsparFrei: true,
 
     // E. Rendite & Inflation
     renditeAnspar: 6.0,
@@ -98,6 +106,7 @@
     rentenAlter: [19, 85],
     endAlter: [20, 110],
     anzahlKinder: [0, 15],
+    kinderzulageJahre: [1, 25],
     bruttoGehalt: [0, 1000000],
     grenzsteuerHeute: [0, 45],
     kirchensteuerHeute: [0, 9],
@@ -163,6 +172,24 @@
   }
 
   /**
+   * Einkommensteuer nach § 32a EStG 2026 inkl. Grund- oder Splittingtarif.
+   */
+  function calcTotalESt2026(zve, veranlagung = 'einzel') {
+    const safeZve = Math.max(0, Number(zve) || 0);
+    return veranlagung === 'zusammen' ? 2 * calcESt2026(safeZve / 2) : calcESt2026(safeZve);
+  }
+
+  /**
+   * Solidaritätszuschlag in € nach §§ 3, 4 SolzG (2026/2027) inkl. Milderungszone (11,9 %).
+   */
+  function calcSoliFromEst2026(est, veranlagung = 'einzel') {
+    const safeEst = Math.max(0, Number(est) || 0);
+    const freigrenze = veranlagung === 'zusammen' ? 40700 : 20350;
+    if (safeEst <= freigrenze) return 0;
+    return Math.min((safeEst - freigrenze) * 0.119, safeEst * 0.055);
+  }
+
+  /**
    * Automatischer Kirchensteuersatz nach Bundesland (8 % BY/BW, 9 % übrige Länder).
    */
   function getKirchensteuerRate(bundesland, kirchensteuerPflicht) {
@@ -188,7 +215,8 @@
   /**
    * Schätzt den Solidaritätszuschlag nach §§ 3, 4 SolzG (2026/2027) aus Bruttojahresgehalt,
    * Kinderzahl, Veranlagungsart und Bundesland (PV-Besonderheit Sachsen).
-   * Hinweis: Der Soli selbst ist bundeseinheitlich.
+   * Liefert sowohl den Durchschnitts-Soli (`soliPct`) als auch den Grenz-Soli (`marginalSoliPct`:
+   * 0 % Nullzone, 11,9 % Milderungszone, 5,5 % Vollzone).
    */
   function estimateGermanSoli2026({
     bruttoGehalt = 100000,
@@ -216,12 +244,13 @@
     const kinderFreibetrag = isSplitting ? 9756 : 4878;
     const zveSoli = Math.max(0, zve - kinder * kinderFreibetrag);
 
-    const estSoli = isSplitting ? 2 * calcESt2026(zveSoli / 2) : calcESt2026(zveSoli);
+    const estSoli = calcTotalESt2026(zveSoli, veranlagung);
     const freigrenze = isSplitting ? 40700 : 20350;
 
     let zone = 'null';
     let soliEuro = 0;
     let soliPct = 0;
+    let marginalSoliPct = 0;
 
     if (estSoli > freigrenze) {
       const mild = (estSoli - freigrenze) * 0.119;
@@ -230,20 +259,24 @@
         zone = 'milderung';
         soliEuro = mild;
         soliPct = Math.round(((soliEuro / estSoli) * 100) * 100) / 100;
+        marginalSoliPct = 11.9;
       } else {
         zone = 'voll';
         soliEuro = full;
         soliPct = 5.5;
+        marginalSoliPct = 5.5;
       }
     }
 
     return {
       zve: Math.round(zve),
+      zveSoli: Math.round(zveSoli),
       estSoli,
       freigrenze,
       zone,
       soliEuro: Math.round(soliEuro),
       soliPct,
+      marginalSoliPct,
     };
   }
 
@@ -288,27 +321,247 @@
     });
     const kinder = Math.max(0, Math.round(Number(anzahlKinder) || 0));
     const isSplitting = veranlagung === 'zusammen';
-    const calcTotalESt = (z) => (isSplitting ? 2 * calcESt2026(z / 2) : calcESt2026(z));
 
     const zve = soliBase.zve;
     const kinderFreibetrag = isSplitting ? 9756 : 4878;
     const kindergeld = isSplitting ? 3060 : 1530;
     const zveMitKinder = Math.max(0, zve - kinder * kinderFreibetrag);
     const kinderFreibetragGuenstiger =
-      kinder > 0 && calcTotalESt(zve) - calcTotalESt(zveMitKinder) > kinder * kindergeld;
+      kinder > 0 &&
+      calcTotalESt2026(zve, veranlagung) - calcTotalESt2026(zveMitKinder, veranlagung) >
+        kinder * kindergeld;
     const zveEffektiv = kinderFreibetragGuenstiger ? zveMitKinder : zve;
 
     return {
       zve: Math.round(zveEffektiv),
+      zveSoli: soliBase.zveSoli,
       kinderFreibetragGuenstiger,
       rate: calcMarginalEStRate2026(zveEffektiv, veranlagung),
     };
   }
 
   /**
+   * Berechnet monatliche KV/PV-Beiträge auf eine bAV-Rente (KVdR, § 226 Abs. 2 SGB V 2026):
+   * - KV (17,1 %): nur auf den Betrag über dem Freibetrag von 197,75 €/M.
+   * - PV (3,6 % Basis + 0,6 % kinderlos bzw. -0,25 % je weiterem Kind): ab Überschreiten
+   *   der Freigrenze von 197,75 €/M. auf den vollen Betrag.
+   */
+  function calcBavKvPvMonthly(bavBruttoMonat, anzahlKinder = 0) {
+    const brutto = Math.max(0, Number(bavBruttoMonat) || 0);
+    if (brutto <= 0) return { kvEuro: 0, pvEuro: 0, totalKvPv: 0 };
+    const kinder = Math.max(0, Math.round(Number(anzahlKinder) || 0));
+    const kvBase = Math.max(0, brutto - BAV_KV_FREIBETRAG_2026);
+    const kvEuro = kvBase * BAV_KV_GESAMT_RATE;
+
+    let pvRate = 0.036;
+    if (kinder === 0) pvRate += 0.006;
+    else if (kinder >= 2) pvRate -= Math.min(4, kinder - 1) * 0.0025;
+    const pvEuro = brutto > BAV_KV_FREIBETRAG_2026 ? brutto * pvRate : 0;
+
+    return {
+      kvEuro,
+      pvEuro,
+      totalKvPv: kvEuro + pvEuro,
+    };
+  }
+
+  /**
+   * Berechnet die jährliche AV-Depot-Förderung (Zulagen + exakte Günstigerprüfung nach
+   * § 10a Abs. 2 EStG & § 4 Satz 2 SolzG inkl. Mindesteigenbeitrag 120 €/J., proportionaler
+   * Kinderzulage 1 €/€ max. 300 € und einmaligem 200 € Berufseinsteigerbonus < 25 J.).
+   */
+  function calcAvYearlyFoerderung(p, { withChildren = true, includeStarterBonus = false } = {}) {
+    const eigenbeitragJahr = Math.max(0, (p.eigenbeitragMonat || 0) * 12);
+    const mindestbeitragErfuellt = eigenbeitragJahr >= AV_MINDESTEIGENBEITRAG_JAHR;
+    const gefEigenbeitragJahr = Math.min(eigenbeitragJahr, 1800);
+
+    const zulageStufe1Euro = mindestbeitragErfuellt
+      ? Math.min(gefEigenbeitragJahr, 360) * ((p.zulageStufe1 || 0) / 100)
+      : 0;
+    const zulageStufe2Euro = mindestbeitragErfuellt
+      ? Math.max(0, gefEigenbeitragJahr - 360) * ((p.zulageStufe2 || 0) / 100)
+      : 0;
+    // Gesetzlich (BGBl. 2026 I Nr. 156): 1 € Kinderzulage je 1 € Eigenbeitrag, max. 300 €/Kind
+    const kinderzulageEuro =
+      mindestbeitragErfuellt && withChildren
+        ? (p.anzahlKinder || 0) * Math.min(eigenbeitragJahr, p.kinderzulageProKind || 0)
+        : 0;
+    const berufseinsteigerBonusEuro =
+      mindestbeitragErfuellt && includeStarterBonus && (p.aktuellesAlter || 31) < 25
+        ? AV_BERUFSEINSTEIGERBONUS
+        : 0;
+
+    const zulageGesamt =
+      zulageStufe1Euro + zulageStufe2Euro + kinderzulageEuro + berufseinsteigerBonusEuro;
+    const sonderausgaben = mindestbeitragErfuellt ? gefEigenbeitragJahr + zulageGesamt : 0;
+
+    let estDelta = 0;
+    let soliDelta = 0;
+    let kistDelta = 0;
+
+    if (sonderausgaben > 0) {
+      const ghEst = estimateGrenzsteuerHeute2026(p);
+      if (p.grenzsteuerHeuteAuto) {
+        estDelta =
+          calcTotalESt2026(ghEst.zve, p.veranlagung) -
+          calcTotalESt2026(Math.max(0, ghEst.zve - sonderausgaben), p.veranlagung);
+      } else {
+        estDelta = sonderausgaben * ((p.grenzsteuerHeute || 0) / 100);
+      }
+
+      if (p.soliAuto) {
+        const estSoliBefore = calcTotalESt2026(ghEst.zveSoli, p.veranlagung);
+        const estSoliAfter = p.grenzsteuerHeuteAuto
+          ? calcTotalESt2026(Math.max(0, ghEst.zveSoli - sonderausgaben), p.veranlagung)
+          : Math.max(0, estSoliBefore - estDelta);
+        soliDelta =
+          calcSoliFromEst2026(estSoliBefore, p.veranlagung) -
+          calcSoliFromEst2026(estSoliAfter, p.veranlagung);
+      } else {
+        soliDelta = estDelta * ((p.soliHeute || 0) / 100);
+      }
+
+      kistDelta = estDelta * ((p.kirchensteuerHeute || 0) / 100);
+    }
+
+    const steuervorteilGesamt = estDelta + soliDelta + kistDelta;
+    const steuersatzHeuteEffektiv =
+      sonderausgaben > 0
+        ? steuervorteilGesamt / sonderausgaben
+        : ((p.grenzsteuerHeute || 0) / 100) *
+          (1 + (p.kirchensteuerHeute || 0) / 100 + (p.soliHeute || 0) / 100);
+    const steuererstattungJahr =
+      p.guenstigerpruefungAktiv && mindestbeitragErfuellt
+        ? Math.max(0, steuervorteilGesamt - zulageGesamt)
+        : 0;
+    const effektiverNettoEinsatzMonat = Math.max(0, (eigenbeitragJahr - steuererstattungJahr) / 12);
+
+    return {
+      eigenbeitragJahr,
+      mindestbeitragErfuellt,
+      zulageStufe1Euro,
+      zulageStufe2Euro,
+      kinderzulageEuro,
+      berufseinsteigerBonusEuro,
+      zulageGesamt,
+      sonderausgaben,
+      estDelta,
+      soliDelta,
+      kistDelta,
+      steuervorteilGesamt,
+      steuersatzHeuteEffektiv,
+      steuererstattungJahr,
+      effektiverNettoEinsatzMonat,
+    };
+  }
+
+  /**
+   * Simuliert die AV-Depot-Ansparphase monatsgenau mit:
+   *  - Trennung in geförderten Teil (<= 150 €/M. + Zulagen) und ungeförderten Überhang (> 150 €/M.)
+   *  - Begrenzter Kinderzulagen-Bezugsdauer (`kinderzulageJahre`)
+   *  - Realistischem 1-Jahres-Zeitversatz der ZfA-Zulagengutschrift (Gutschrift im Folgejahr)
+   *  - Einmaligem 200 € Berufseinsteigerbonus (< 25 J.)
+   * Liefert zusätzlich das exakte monatliche ETF-Einzahlungsprofil für faire Netto-Vergleiche.
+   */
+  function simulateAvAccumulation(p, rAvAnspar) {
+    const ansparJahre = Math.max(1, (p.rentenAlter || 67) - (p.aktuellesAlter || 31));
+    const ansparMonate = ansparJahre * 12;
+    const im = rAvAnspar / 12;
+    const g = Math.max(1e-6, 1 + im);
+
+    const fundedMonthly = Math.min(p.eigenbeitragMonat || 0, 150);
+    const unfundedMonthly = Math.max(0, (p.eigenbeitragMonat || 0) - 150);
+    const kinderJahreEff = (p.anzahlKinder || 0) > 0 ? Math.min(ansparJahre, p.kinderzulageJahre || 20) : 0;
+
+    // Vorabberechnung der jährlichen Förderwerte (Jahr 1 ggf. mit Bonus, Jahre mit/ohne Kinderzulage)
+    const foerdY1WithKid = calcAvYearlyFoerderung(p, {
+      withChildren: kinderJahreEff > 0,
+      includeStarterBonus: true,
+    });
+    const foerdWithKid = calcAvYearlyFoerderung(p, {
+      withChildren: true,
+      includeStarterBonus: false,
+    });
+    const foerdNoKid = calcAvYearlyFoerderung(p, {
+      withChildren: false,
+      includeStarterBonus: false,
+    });
+
+    let fundedBal = 0;
+    let unfundedBal = 0;
+    let totalZulagen = 0;
+    let totalSteuererstattung = 0;
+    let totalNettoEinsatz = 0;
+    let pendingZulage = 0;
+
+    const yearlyFundedBrutto = [0]; // Index 0 = aktuellesAlter
+    const yearlyUnfundedBrutto = [0];
+    const yearlyUnfundedContrib = [0];
+    const etfMonthlyDeposits = new Array(ansparMonate);
+
+    for (let y = 0; y < ansparJahre; y++) {
+      const f = y === 0 ? foerdY1WithKid : y < kinderJahreEff ? foerdWithKid : foerdNoKid;
+      const etfRateThisYear =
+        p.vergleichsmodus === 'netto' ? f.effektiverNettoEinsatzMonat : p.eigenbeitragMonat || 0;
+
+      for (let m = 0; m < 12; m++) {
+        fundedBal = fundedBal * g + fundedMonthly;
+        unfundedBal = unfundedBal * g + unfundedMonthly;
+        etfMonthlyDeposits[y * 12 + m] = etfRateThisYear;
+      }
+
+      // Vorjahres-Zulage wird im Folgejahr gutgeschrieben (realistischer ZfA-Zeitversatz)
+      if (pendingZulage > 0) {
+        fundedBal += pendingZulage;
+      }
+      pendingZulage = f.zulageGesamt;
+
+      totalZulagen += f.zulageGesamt;
+      totalSteuererstattung += f.steuererstattungJahr;
+      totalNettoEinsatz += f.effektiverNettoEinsatzMonat * 12;
+
+      // Im letzten Ansparjahr ausstehende Abschlusszulage zum Renteneintritt verbuchen
+      if (y === ansparJahre - 1 && pendingZulage > 0) {
+        fundedBal += pendingZulage;
+        pendingZulage = 0;
+      }
+
+      yearlyFundedBrutto.push(fundedBal);
+      yearlyUnfundedBrutto.push(unfundedBal);
+      yearlyUnfundedContrib.push(unfundedMonthly * 12 * (y + 1));
+    }
+
+    const totalEigenbeitraege = (p.eigenbeitragMonat || 0) * ansparMonate;
+    const totalFundedContrib = fundedMonthly * ansparMonate;
+    const totalUnfundedContrib = unfundedMonthly * ansparMonate;
+
+    return {
+      ansparJahre,
+      ansparMonate,
+      kinderJahreEff,
+      foerdFirstYear: foerdY1WithKid,
+      foerdSteady: kinderJahreEff > 0 ? foerdWithKid : foerdNoKid,
+      foerdAfterKids: foerdNoKid,
+      fundedBruttoEndkapital: fundedBal,
+      unfundedBruttoEndkapital: unfundedBal,
+      bruttoEndkapital: fundedBal + unfundedBal,
+      totalEigenbeitraege,
+      totalFundedContrib,
+      totalUnfundedContrib,
+      totalZulagen,
+      totalSteuererstattung,
+      totalNettoEinsatz,
+      yearlyFundedBrutto,
+      yearlyUnfundedBrutto,
+      yearlyUnfundedContrib,
+      etfMonthlyDeposits,
+    };
+  }
+
+  /**
    * Schätzt den effektiven Grenzsteuersatz im Alter (§ 32a EStG 2026) auf die zusätzliche
-   * AV-Depot-/bAV-Rente auf Basis des geschätzten Alterseinkommens in heutiger Kaufkraft
-   * (GRV nach KV/PV + reale bAV-Rente + reale AV-Rente, ohne Verzerrung durch kalte Progression).
+   * AV-Depot-/bAV-Rente sowie den Progressionssteuersatz auf eine optionale Einmalentnahme
+   * (ohne Fünftelregelung nach § 22 Nr. 5 EStG) auf Basis heutiger Kaufkraft.
    */
   function estimateGrenzsteuerAlter2026(p = {}) {
     const isSplitting = p.veranlagung === 'zusammen';
@@ -318,26 +571,47 @@
     const entnahmeMonate = entnahmeJahre * 12;
     const inflation = toFiniteNumber(p.inflation, DEFAULTS.inflation);
 
-    // Reale bAV-Bruttorente (heutige Kaufkraft passend zum Tarif 2026)
+    // Reale bAV-Bruttorente nach KV/PV (§ 226 Abs. 2 SGB V)
     const bavMonatsbeitrag = (p.bavEigenbeitrag || 0) + (p.bavAgZuschuss || 0);
     const rBavAnsparReal = toRealRate((p.bavRenditeAnspar || 0) / 100, inflation);
     const rBavAuszahlungReal = toRealRate((p.bavRenditeAuszahlung || 0) / 100, inflation);
     const bavKapitalReal = futureValueMonthly(bavMonatsbeitrag, rBavAnsparReal, ansparMonate);
-    const bavRenteJahrReal = annuityMonthly(bavKapitalReal, rBavAuszahlungReal, entnahmeMonate) * 12;
+    const bavMonatsrenteBruttoReal = annuityMonthly(bavKapitalReal, rBavAuszahlungReal, entnahmeMonate);
+    const bavKvPvReal = calcBavKvPvMonthly(bavMonatsrenteBruttoReal, p.anzahlKinder || 0);
+    const bavSteuerpflichtigJahrReal = Math.max(
+      0,
+      (bavMonatsrenteBruttoReal - bavKvPvReal.totalKvPv) * 12
+    );
 
-    // Reale AV-Depot-Bruttorente (vor Steuern im Alter, keine Zirkularität)
-    const eigenbeitragJahr = (p.eigenbeitragMonat || 0) * 12;
-    const zulageStufe1Euro = Math.min(eigenbeitragJahr, 360) * ((p.zulageStufe1 || 0) / 100);
-    const zulageStufe2Euro =
-      Math.max(0, Math.min(eigenbeitragJahr, 1800) - 360) * ((p.zulageStufe2 || 0) / 100);
-    const kinderzulageEuro =
-      eigenbeitragJahr >= 300 ? (p.anzahlKinder || 0) * (p.kinderzulageProKind || 0) : 0;
-    const avSparrateMonat = (p.eigenbeitragMonat || 0) + (zulageStufe1Euro + zulageStufe2Euro + kinderzulageEuro) / 12;
+    // Reales AV-Depot-Endkapital (mit 1-Jahres-Zulagenversatz & gefördert/ungefördert-Trennung)
     const rAvAnsparReal = toRealRate(((p.renditeAnspar || 0) - (p.kostenAv || 0)) / 100, inflation);
     const rAvAuszahlungReal = toRealRate(((p.renditeAuszahlung || 0) - (p.kostenAv || 0)) / 100, inflation);
-    const avKapitalReal = futureValueMonthly(avSparrateMonat, rAvAnsparReal, ansparMonate);
-    const avRestKapitalReal = avKapitalReal * (1 - clamp(p.einmalentnahmeProzent || 0, 0, 30) / 100);
-    const avRenteJahrReal = annuityMonthly(avRestKapitalReal, rAvAuszahlungReal, entnahmeMonate) * 12;
+    const avSimReal = simulateAvAccumulation(p, rAvAnsparReal);
+
+    const lumpFrac = clamp(p.einmalentnahmeProzent || 0, 0, 30) / 100;
+    const halbeinkuenfte = ansparJahre >= 12 && (p.rentenAlter || 67) >= 62;
+    const unfundedGainRatio =
+      avSimReal.unfundedBruttoEndkapital > 0
+        ? Math.max(
+            0,
+            (avSimReal.unfundedBruttoEndkapital - avSimReal.totalUnfundedContrib) /
+              avSimReal.unfundedBruttoEndkapital
+          )
+        : 0;
+    const unfundedTaxableShare = unfundedGainRatio * (halbeinkuenfte ? 0.5 : 1.0);
+
+    // Steuerpflichtiger Anteil der laufenden AV-Rente (real)
+    const avRestFundedReal = avSimReal.fundedBruttoEndkapital * (1 - lumpFrac);
+    const avRestUnfundedReal = avSimReal.unfundedBruttoEndkapital * (1 - lumpFrac);
+    const avFundedRenteJahrReal = annuityMonthly(avRestFundedReal, rAvAuszahlungReal, entnahmeMonate) * 12;
+    const avUnfundedRenteJahrReal = annuityMonthly(avRestUnfundedReal, rAvAuszahlungReal, entnahmeMonate) * 12;
+    const avTaxableRenteJahrReal =
+      avFundedRenteJahrReal + avUnfundedRenteJahrReal * unfundedTaxableShare;
+
+    // Steuerpflichtiger Teil der Einmalentnahme im 1. Rentenjahr (real, ohne Fünftelregelung)
+    const lumpFundedReal = avSimReal.fundedBruttoEndkapital * lumpFrac;
+    const lumpUnfundedReal = avSimReal.unfundedBruttoEndkapital * lumpFrac;
+    const lumpTaxableReal = lumpFundedReal + lumpUnfundedReal * unfundedTaxableShare;
 
     // Steuerpflichtige GRV nach KV/PV + Pauschalen (§ 9a WK-Pauschale 102 € + 36 € Sonderausgaben)
     const grvBrutto = Math.max(0, p.gesetzlicheRenteBrutto || 0);
@@ -349,31 +623,54 @@
       ) * 12;
     const pauschalenAlter = isSplitting ? 2 * (102 + 36) : 102 + 36;
 
-    const zvEBasis = Math.max(0, grvSteuerpflichtigJahr + bavRenteJahrReal - pauschalenAlter);
-    const zvEGesamt = zvEBasis + Math.max(0, avRenteJahrReal);
+    const zvEBasis = Math.max(0, grvSteuerpflichtigJahr + bavSteuerpflichtigJahrReal - pauschalenAlter);
+    const zvEGesamt = zvEBasis + Math.max(0, avTaxableRenteJahrReal);
 
-    const calcTotalESt = (z) => (isSplitting ? 2 * calcESt2026(z / 2) : calcESt2026(z));
     let rate;
-    if (avRenteJahrReal >= 100) {
-      const estDelta = calcTotalESt(zvEGesamt) - calcTotalESt(zvEBasis);
-      rate = clamp(Math.round((estDelta / avRenteJahrReal) * 1000) / 10, 0, 45);
+    let soliAlterRate = 0;
+    if (avTaxableRenteJahrReal >= 100) {
+      const estBefore = calcTotalESt2026(zvEBasis, p.veranlagung);
+      const estAfter = calcTotalESt2026(zvEGesamt, p.veranlagung);
+      const estDelta = estAfter - estBefore;
+      const soliDelta =
+        calcSoliFromEst2026(estAfter, p.veranlagung) -
+        calcSoliFromEst2026(estBefore, p.veranlagung);
+      rate = clamp(Math.round((estDelta / avTaxableRenteJahrReal) * 1000) / 10, 0, 45);
+      soliAlterRate = clamp(soliDelta / avTaxableRenteJahrReal, 0, 0.1);
     } else {
       rate = calcMarginalEStRate2026(zvEBasis, p.veranlagung);
+    }
+
+    // Progression auf Einmalentnahme im Auszahlungsjahr (§ 22 Nr. 5 EStG, keine Fünftelregelung)
+    const kistFaktor = 1 + (p.kirchensteuerHeute || 0) / 100;
+    let lumpSumTaxRate = (rate / 100) * kistFaktor + soliAlterRate;
+    if (lumpTaxableReal >= 100) {
+      const estBase = calcTotalESt2026(zvEGesamt, p.veranlagung);
+      const estWithLump = calcTotalESt2026(zvEGesamt + lumpTaxableReal, p.veranlagung);
+      const lumpEstDelta = estWithLump - estBase;
+      const lumpSoliDelta =
+        calcSoliFromEst2026(estWithLump, p.veranlagung) -
+        calcSoliFromEst2026(estBase, p.veranlagung);
+      const lumpKistDelta = lumpEstDelta * ((p.kirchensteuerHeute || 0) / 100);
+      lumpSumTaxRate = clamp((lumpEstDelta + lumpSoliDelta + lumpKistDelta) / lumpTaxableReal, 0, 0.6);
     }
 
     return {
       zvEBasis: Math.round(zvEBasis),
       zvEGesamt: Math.round(zvEGesamt),
-      avRenteJahrReal: Math.round(avRenteJahrReal),
+      avRenteJahrReal: Math.round(avTaxableRenteJahrReal),
       rate,
+      soliAlterRate,
+      lumpSumTaxRate,
+      lumpSumTaxRatePct: Math.round(lumpSumTaxRate * 1000) / 10,
     };
   }
 
   /**
    * Berechnet den effektiven jährlichen Rendite-Drag (in % p.a.) der Vorabpauschale
    * für einen thesaurierenden Aktien-ETF nach §§ 18, 19 Abs. 1 InvStG (BMF-Basiszins 2026: 3,20 %).
-   * Berücksichtigt die volle Anrechnung bereits versteuerter Vorabpauschalen beim Verkauf,
-   * sodass exakt der Zinseszinsverlust (ohne Doppelbesteuerung) ermittelt wird.
+   * Berücksichtigt die volle Anrechnung bereits versteuerter Vorabpauschalen beim Verkauf
+   * sowie optional den jährlichen Sparer-Pauschbetrag während der Ansparphase (§ 20 Abs. 9 EStG).
    */
   function estimateVorabpauschaleDrag({
     aktuellesAlter = 31,
@@ -383,11 +680,16 @@
     abgeltungsteuer = 26.375,
     teilfreistellung = 30,
     basiszins = BASISZINS_2026,
+    sparrateMonat = 110,
+    sparerPauschbetrag = 1000,
+    pauschbetragAnsparFrei = false,
   } = {}) {
     const years = Math.max(1, Math.round(rentenAlter - aktuellesAlter));
     const rNet = Math.max(0, (renditeAnspar - kostenEtf) / 100);
     const bz = Math.max(0, basiszins / 100);
-    const effTax = clamp((abgeltungsteuer / 100) * (1 - teilfreistellung / 100), 0, 0.99);
+    const tfsFactor = clamp(1 - teilfreistellung / 100, 0, 1);
+    const abgRate = clamp(abgeltungsteuer / 100, 0, 0.99);
+    const effTax = abgRate * tfsFactor;
 
     const basisertragPct = Math.min(bz * 0.7, rNet) * 100;
     const annualPrepayPct = Math.round(basisertragPct * effTax * 100) / 100;
@@ -398,15 +700,18 @@
         basisertragPct: 0,
         annualPrepayPct: 0,
         eqDragPct: 0,
+        yearsCoveredByAllowance: years,
       };
     }
 
-    const pmt = 100; // skaleninvariant ohne Anspar-Freibetrag
+    const pmt = pauschbetragAnsparFrei ? Math.max(1, Number(sparrateMonat) || 0) : 100;
+    const ansparFree = pauschbetragAnsparFrei ? Math.max(0, Number(sparerPauschbetrag) || 0) : 0;
     const im = rNet / 12;
 
     let balance = 0;
     let costBasis = 0;
     let vorabCredit = 0;
+    let yearsCoveredByAllowance = 0;
 
     for (let y = 0; y < years; y++) {
       const startVal = balance;
@@ -418,12 +723,19 @@
       // § 18 Abs. 1 & 2 InvStG: ganzjährig auf Anfangsbestand + zeitanteilig (5,5/12) auf Sparplan
       const basisErtrag = (startVal + pmt * 12 * (5.5 / 12)) * 0.7 * bz;
       const vorab = Math.max(0, Math.min(basisErtrag, yearlyGain));
-      const vorabTax = vorab * effTax;
+      const vorabAfterTfs = vorab * tfsFactor;
+      const taxableVorab = Math.max(0, vorabAfterTfs - ansparFree);
+      const vorabTax = taxableVorab * abgRate;
 
+      if (taxableVorab <= 1e-9 && vorabAfterTfs > 0) {
+        yearsCoveredByAllowance++;
+      }
+
+      // Bei Zahlung von Vorabpauschalen-Steuer: Liquiditätsabfluss + Anrechnung beim Verkauf (§ 19 InvStG)
       if (balance > 0 && vorabTax > 0) {
         const sellFrac = Math.min(1, vorabTax / balance);
         balance -= vorabTax;
-        vorabCredit = (vorabCredit + vorab) * (1 - sellFrac);
+        vorabCredit = (vorabCredit + taxableVorab / tfsFactor) * (1 - sellFrac);
         costBasis *= 1 - sellFrac;
       }
     }
@@ -443,7 +755,13 @@
 
     const netZero = netAtDrag(0);
     if (exactNet >= netZero) {
-      return { basiszins, basisertragPct: Math.round(basisertragPct * 100) / 100, annualPrepayPct, eqDragPct: 0 };
+      return {
+        basiszins,
+        basisertragPct: Math.round(basisertragPct * 100) / 100,
+        annualPrepayPct,
+        eqDragPct: 0,
+        yearsCoveredByAllowance,
+      };
     }
 
     let lo = 0;
@@ -460,6 +778,7 @@
       basisertragPct: Math.round(basisertragPct * 100) / 100,
       annualPrepayPct,
       eqDragPct: clamp(eqDragPct, 0, 1.5),
+      yearsCoveredByAllowance,
     };
   }
 
@@ -474,11 +793,12 @@
       out[key] = clamp(val, min, max);
     }
 
-    // Ganzzahlen für Alter und Kinder
+    // Ganzzahlen für Alter, Kinder & Kinderzulagen-Bezugsdauer
     out.aktuellesAlter = Math.round(out.aktuellesAlter);
     out.rentenAlter = Math.round(out.rentenAlter);
     out.endAlter = Math.round(out.endAlter);
     out.anzahlKinder = Math.round(out.anzahlKinder);
+    out.kinderzulageJahre = Math.round(out.kinderzulageJahre);
 
     // Alters-Invarianten: aktuellesAlter < rentenAlter < endAlter
     if (out.rentenAlter <= out.aktuellesAlter) {
@@ -490,6 +810,13 @@
 
     out.bundesland = BUNDESLAENDER[raw.bundesland] ? raw.bundesland : DEFAULTS.bundesland;
     out.veranlagung = raw.veranlagung === 'zusammen' ? 'zusammen' : 'einzel';
+    out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
+    out.kaufkraftModus =
+      raw.kaufkraftModus === 'nominal'
+        ? 'nominal'
+        : raw.kaufkraftModus === 'real'
+          ? 'real'
+          : DEFAULTS.kaufkraftModus;
 
     out.guenstigerpruefungAktiv = parseBooleanFlag(
       raw.guenstigerpruefungAktiv,
@@ -526,7 +853,6 @@
     }
 
     // Automatische Abgeltungsteuer inkl. Soli & ggf. KiSt (§ 32d Abs. 1 EStG)
-    // Muss vor der Vorabpauschale berechnet werden, da diese die Abgeltungsteuer nutzt
     if (raw.abgeltungsteuerAuto !== undefined) {
       out.abgeltungsteuerAuto = parseBooleanFlag(raw.abgeltungsteuerAuto, true);
     } else if (raw.abgeltungsteuer !== undefined) {
@@ -538,7 +864,24 @@
       out.abgeltungsteuer = getAbgeltungsteuerRate(out.bundesland, out.kirchensteuerPflicht);
     }
 
-    // Dynamische Vorabpauschale für thesaurierende ETFs (sofern nicht manuell überschrieben)
+    // Automatischer Sparer-Pauschbetrag (§ 20 Abs. 9 EStG: 1.000 € Einzel / 2.000 € Splitting)
+    if (raw.sparerPauschbetragAuto !== undefined) {
+      out.sparerPauschbetragAuto = parseBooleanFlag(raw.sparerPauschbetragAuto, true);
+    } else if (raw.sparerPauschbetrag !== undefined) {
+      out.sparerPauschbetragAuto = false;
+    } else {
+      out.sparerPauschbetragAuto = true;
+    }
+    if (out.sparerPauschbetragAuto) {
+      out.sparerPauschbetrag = out.veranlagung === 'zusammen' ? 2000 : 1000;
+    }
+
+    out.pauschbetragAnsparFrei = parseBooleanFlag(
+      raw.pauschbetragAnsparFrei,
+      DEFAULTS.pauschbetragAnsparFrei
+    );
+
+    // Dynamische Vorabpauschale für thesaurierende ETFs (inkl. optionalem Anspar-Pauschbetrag)
     if (raw.steuerDragAuto !== undefined) {
       out.steuerDragAuto = parseBooleanFlag(raw.steuerDragAuto, true);
     } else if (raw.steuerDrag !== undefined) {
@@ -548,7 +891,18 @@
     }
 
     if (out.steuerDragAuto) {
-      const vpInfo = estimateVorabpauschaleDrag(out);
+      const foerdSample = calcAvYearlyFoerderung(out, {
+        withChildren: out.anzahlKinder > 0,
+        includeStarterBonus: false,
+      });
+      const etfRateSample =
+        out.vergleichsmodus === 'netto'
+          ? foerdSample.effektiverNettoEinsatzMonat
+          : out.eigenbeitragMonat;
+      const vpInfo = estimateVorabpauschaleDrag({
+        ...out,
+        sparrateMonat: etfRateSample,
+      });
       out.steuerDrag = vpInfo.eqDragPct;
     }
 
@@ -563,14 +917,6 @@
     if (out.grenzsteuerAlterAuto) {
       out.grenzsteuerAlter = estimateGrenzsteuerAlter2026(out).rate;
     }
-
-    out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
-    out.kaufkraftModus =
-      raw.kaufkraftModus === 'nominal'
-        ? 'nominal'
-        : raw.kaufkraftModus === 'real'
-          ? 'real'
-          : DEFAULTS.kaufkraftModus;
 
     return out;
   }
@@ -661,6 +1007,7 @@
    */
   function simulateEtfFifoWithdrawal({
     sparrateMonat = 0,
+    monthlyDeposits = null,
     rAnspar = 0,
     ansparMonate = 0,
     rAuszahlung = 0,
@@ -669,8 +1016,14 @@
     abgeltungsteuerPct = 26.375,
     sparerPauschbetragJahr = 1000,
   } = {}) {
+    const ansparJahre = Math.max(0, Math.round(ansparMonate / 12));
     const entnahmeJahre = Math.max(0, Math.round(entnahmeMonate / 12));
-    if (sparrateMonat <= 0 || ansparMonate <= 0 || entnahmeMonate <= 0) {
+    const hasSchedule = Array.isArray(monthlyDeposits) && monthlyDeposits.length === ansparMonate;
+    const totalScheduled = hasSchedule
+      ? monthlyDeposits.reduce((acc, v) => acc + Math.max(0, Number(v) || 0), 0)
+      : Math.max(0, sparrateMonat) * ansparMonate;
+
+    if (totalScheduled <= 0 || ansparMonate <= 0 || entnahmeMonate <= 0) {
       return {
         bruttoEndkapital: 0,
         monatsrenteNetto: 0,
@@ -678,6 +1031,8 @@
         steuerBarwert: 0,
         steuerGesamtEntnahme: 0,
         freibetragGenutztGesamt: 0,
+        yearlyAccumBrutto: new Array(ansparJahre + 1).fill(0),
+        yearlyAccumContrib: new Array(ansparJahre + 1).fill(0),
         yearlyBrutto: new Array(entnahmeJahre).fill(0),
         yearlyNetto: new Array(entnahmeJahre).fill(0),
       };
@@ -690,24 +1045,33 @@
     const pauschbetrag = Math.max(0, sparerPauschbetragJahr || 0);
 
     // Monatliche ETF-Tranchen (nachschüssig, ältester Kauf zuerst -> Index 0)
-    const baseLots = new Array(ansparMonate);
+    const baseLots = [];
+    const yearlyAccumBrutto = [0];
+    const yearlyAccumContrib = [0];
     let price = 1;
+    let totalShares = 0;
+    let cumContrib = 0;
+
     for (let m = 0; m < ansparMonate; m++) {
       if (m > 0) price *= gAnspar;
-      baseLots[m] = {
-        shares: sparrateMonat / price,
-        costPerShare: price,
-      };
+      const dep = hasSchedule ? Math.max(0, Number(monthlyDeposits[m]) || 0) : Math.max(0, sparrateMonat);
+      if (dep > 0) {
+        const sh = dep / price;
+        baseLots.push({ shares: sh, costPerShare: price });
+        totalShares += sh;
+        cumContrib += dep;
+      }
+      if ((m + 1) % 12 === 0) {
+        yearlyAccumBrutto.push(totalShares * price);
+        yearlyAccumContrib.push(cumContrib);
+      }
     }
     const retPrice = price;
-    let bruttoEndkapital = 0;
-    for (let m = 0; m < ansparMonate; m++) {
-      bruttoEndkapital += baseLots[m].shares * retPrice;
-    }
+    const bruttoEndkapital = totalShares * retPrice;
 
     function runWithdrawal(targetNet, recordYearly) {
-      const lots = new Array(ansparMonate);
-      for (let m = 0; m < ansparMonate; m++) {
+      const lots = new Array(baseLots.length);
+      for (let m = 0; m < baseLots.length; m++) {
         lots[m] = { shares: baseLots[m].shares, costPerShare: baseLots[m].costPerShare };
       }
 
@@ -813,6 +1177,8 @@
         steuerBarwert: bruttoEndkapital,
         steuerGesamtEntnahme: 0,
         freibetragGenutztGesamt: 0,
+        yearlyAccumBrutto,
+        yearlyAccumContrib,
         yearlyBrutto: new Array(entnahmeJahre).fill(0),
         yearlyNetto: new Array(entnahmeJahre).fill(0),
       };
@@ -844,6 +1210,8 @@
       steuerBarwert,
       steuerGesamtEntnahme: finalSim.ok ? finalSim.totalTax : 0,
       freibetragGenutztGesamt: finalSim.ok ? finalSim.totalUsedFreibetrag : 0,
+      yearlyAccumBrutto,
+      yearlyAccumContrib,
       yearlyBrutto: finalSim.ok ? finalSim.yearlyBrutto : new Array(entnahmeJahre).fill(0),
       yearlyNetto: finalSim.ok ? finalSim.yearlyNetto : new Array(entnahmeJahre).fill(0),
     };
@@ -860,25 +1228,12 @@
     const entnahmeJahre = p.endAlter - p.rentenAlter;
     const entnahmeMonate = entnahmeJahre * 12;
 
-    // 1. AV-Zulage (jährlich)
-    const eigenbeitragJahr = p.eigenbeitragMonat * 12;
-    const zulageStufe1Euro = Math.min(eigenbeitragJahr, 360) * (p.zulageStufe1 / 100);
-    const zulageStufe2Euro = Math.max(0, Math.min(eigenbeitragJahr, 1800) - 360) * (p.zulageStufe2 / 100);
-    const kinderzulageEuro = eigenbeitragJahr >= 300 ? p.anzahlKinder * p.kinderzulageProKind : 0;
-    const zulageGesamt = zulageStufe1Euro + zulageStufe2Euro + kinderzulageEuro;
+    // 1. Steuer- & Förder-Vorberechnungen
+    const soliEstimate = estimateGermanSoli2026(p);
+    const grenzsteuerHeuteEstimate = estimateGrenzsteuerHeute2026(p);
+    const grenzsteuerAlterEstimate = estimateGrenzsteuerAlter2026(p);
 
-    // 2. Günstigerprüfung (jährlich)
-    const sonderausgaben = Math.min(eigenbeitragJahr, 1800) + zulageGesamt;
-    const steuersatzHeuteEffektiv =
-      (p.grenzsteuerHeute / 100) * (1 + p.kirchensteuerHeute / 100 + p.soliHeute / 100);
-    const steuererstattungJahr = p.guenstigerpruefungAktiv
-      ? Math.max(0, sonderausgaben * steuersatzHeuteEffektiv - zulageGesamt)
-      : 0;
-    const effektiverNettoEinsatzMonat = Math.max(0, (eigenbeitragJahr - steuererstattungJahr) / 12);
-    const foerderungJahr = zulageGesamt + steuererstattungJahr;
-    const foerderquotePct = eigenbeitragJahr > 0 ? (foerderungJahr / eigenbeitragJahr) * 100 : 0;
-
-    // 3. Effektive Nettorenditen (nominal & ggf. real über Fisher-Gleichung)
+    // 2. Effektive Nettorenditen (nominal & ggf. real über Fisher-Gleichung)
     const isReal = p.kaufkraftModus === 'real';
 
     const rAvAnsparNom = (p.renditeAnspar - p.kostenAv) / 100;
@@ -895,36 +1250,89 @@
     const rBavAnspar = isReal ? toRealRate(rBavAnsparNom, p.inflation) : rBavAnsparNom;
     const rBavAuszahlung = isReal ? toRealRate(rBavAuszahlungNom, p.inflation) : rBavAuszahlungNom;
 
-    // 4a. AV-Depot Berechnung
+    // 3. AV-Depot Ansparphase (120 € Mindestbeitrag, Kinderzulagen-Dauer, 1-J. ZfA-Versatz, Starterbonus, Überhang)
+    const avAccum = simulateAvAccumulation(p, rAvAnspar);
+    const foerdRef = avAccum.foerdSteady;
+    const eigenbeitragJahr = foerdRef.eigenbeitragJahr;
+    const zulageStufe1Euro = foerdRef.zulageStufe1Euro;
+    const zulageStufe2Euro = foerdRef.zulageStufe2Euro;
+    const kinderzulageEuro = foerdRef.kinderzulageEuro;
+    const berufseinsteigerBonusEuro = avAccum.foerdFirstYear.berufseinsteigerBonusEuro;
+    const zulageGesamt = foerdRef.zulageGesamt;
+    const sonderausgaben = foerdRef.sonderausgaben;
+    const steuersatzHeuteEffektiv = foerdRef.steuersatzHeuteEffektiv;
+    const steuererstattungJahr = foerdRef.steuererstattungJahr;
+    const effektiverNettoEinsatzMonat = foerdRef.effektiverNettoEinsatzMonat;
+    const foerderungJahr = zulageGesamt + steuererstattungJahr;
+    const foerderquotePct = eigenbeitragJahr > 0 ? (foerderungJahr / eigenbeitragJahr) * 100 : 0;
+
+    // 4a. AV-Depot Auszahlungsphase & Steuern im Alter (inkl. KiSt, ggf. Soli, Halbeinkünfte & Einmal-Progression)
     const avSparrateMonat = p.eigenbeitragMonat + zulageGesamt / 12;
-    const avEigenbeitraegeGesamt = p.eigenbeitragMonat * ansparMonate;
-    const avZulagenGesamt = zulageGesamt * ansparJahre;
-    const avSteuererstattungGesamt = steuererstattungJahr * ansparJahre;
-    const avEffektiverNettoEinsatzGesamt = effektiverNettoEinsatzMonat * ansparMonate;
+    const avEigenbeitraegeGesamt = avAccum.totalEigenbeitraege;
+    const avZulagenGesamt = avAccum.totalZulagen;
+    const avSteuererstattungGesamt = avAccum.totalSteuererstattung;
+    const avEffektiverNettoEinsatzGesamt = avAccum.totalNettoEinsatz;
 
-    const avBruttoEndkapital = futureValueMonthly(avSparrateMonat, rAvAnspar, ansparMonate);
+    const avFundedBrutto = avAccum.fundedBruttoEndkapital;
+    const avUnfundedBrutto = avAccum.unfundedBruttoEndkapital;
+    const avBruttoEndkapital = avAccum.bruttoEndkapital;
     const avGewinn = avBruttoEndkapital - (avEigenbeitraegeGesamt + avZulagenGesamt);
-    const avAbgabenSatz = clamp((p.grenzsteuerAlter + p.kvpvAvDepot) / 100, 0, 1);
 
-    const avSteuerBeiRenteneintritt = avBruttoEndkapital * avAbgabenSatz;
-    const avNettoEndkapital = avBruttoEndkapital - avSteuerBeiRenteneintritt;
+    const kistAlterFaktor = 1 + p.kirchensteuerHeute / 100;
+    const soliAlterRate = p.grenzsteuerAlterAuto ? grenzsteuerAlterEstimate.soliAlterRate : 0;
+    const avEStKistSatz = clamp((p.grenzsteuerAlter / 100) * kistAlterFaktor + soliAlterRate, 0, 1);
+    const avAbgabenSatz = clamp(avEStKistSatz + p.kvpvAvDepot / 100, 0, 1);
 
-    const avEinmalentnahmeBrutto = avBruttoEndkapital * (p.einmalentnahmeProzent / 100);
-    const avEinmalentnahmeNetto = avEinmalentnahmeBrutto * (1 - avAbgabenSatz);
+    // Ungeförderter Überhang (> 150 €/M.): nur Ertragsbesteuerung (Halbeinkünfte 50 % ab 62 J. & >= 12 J.)
+    const halbeinkuenfteAktiv = ansparJahre >= 12 && p.rentenAlter >= 62;
+    const avUnfundedGewinn = Math.max(0, avUnfundedBrutto - avAccum.totalUnfundedContrib);
+    const avUnfundedGewinnRatio = avUnfundedBrutto > 0 ? avUnfundedGewinn / avUnfundedBrutto : 0;
+    const avUnfundedSteuerSatzAufKapital =
+      avUnfundedGewinnRatio * (halbeinkuenfteAktiv ? 0.5 : 1.0) * avEStKistSatz;
 
-    const avRestkapitalBrutto = avBruttoEndkapital - avEinmalentnahmeBrutto;
-    const avRestkapitalNetto = avRestkapitalBrutto * (1 - avAbgabenSatz);
+    // Optionale Einmalentnahme (bis 30 %) inkl. Progression im Auszahlungsjahr (ohne Fünftelregelung)
+    const lumpFrac = clamp(p.einmalentnahmeProzent, 0, 30) / 100;
+    const lumpTaxOnTaxable =
+      lumpFrac > 0 && p.grenzsteuerAlterAuto
+        ? grenzsteuerAlterEstimate.lumpSumTaxRate
+        : avEStKistSatz;
+    const lumpFundedRate = clamp(lumpTaxOnTaxable + p.kvpvAvDepot / 100, 0, 1);
+    const lumpUnfundedRate =
+      avUnfundedGewinnRatio * (halbeinkuenfteAktiv ? 0.5 : 1.0) * lumpTaxOnTaxable;
+
+    const avEinmalFundedBrutto = avFundedBrutto * lumpFrac;
+    const avEinmalUnfundedBrutto = avUnfundedBrutto * lumpFrac;
+    const avEinmalentnahmeBrutto = avEinmalFundedBrutto + avEinmalUnfundedBrutto;
+    const avEinmalentnahmeSteuer =
+      avEinmalFundedBrutto * lumpFundedRate + avEinmalUnfundedBrutto * lumpUnfundedRate;
+    const avEinmalentnahmeNetto = Math.max(0, avEinmalentnahmeBrutto - avEinmalentnahmeSteuer);
+    const avEinmalentnahmeSteuerSatz =
+      avEinmalentnahmeBrutto > 0 ? avEinmalentnahmeSteuer / avEinmalentnahmeBrutto : lumpFundedRate;
+
+    const avRestFundedBrutto = avFundedBrutto - avEinmalFundedBrutto;
+    const avRestUnfundedBrutto = avUnfundedBrutto - avEinmalUnfundedBrutto;
+    const avRestkapitalBrutto = avRestFundedBrutto + avRestUnfundedBrutto;
+
+    const avRestSteuer =
+      avRestFundedBrutto * avAbgabenSatz + avRestUnfundedBrutto * avUnfundedSteuerSatzAufKapital;
+    const avRestkapitalNetto = Math.max(0, avRestkapitalBrutto - avRestSteuer);
+
+    const avSteuerBeiRenteneintritt = avEinmalentnahmeSteuer + avRestSteuer;
+    const avNettoEndkapital = Math.max(0, avBruttoEndkapital - avSteuerBeiRenteneintritt);
+    const avEffektiverSteuerSatzGesamt =
+      avBruttoEndkapital > 0 ? avSteuerBeiRenteneintritt / avBruttoEndkapital : avAbgabenSatz;
 
     const avMonatsrenteBrutto = annuityMonthly(avRestkapitalBrutto, rAvAuszahlung, entnahmeMonate);
-    const avMonatsrenteNetto = avMonatsrenteBrutto * (1 - avAbgabenSatz);
+    const avMonatsrenteNetto = annuityMonthly(avRestkapitalNetto, rAvAuszahlung, entnahmeMonate);
     const avGesamtAuszahlungNetto = avEinmalentnahmeNetto + avMonatsrenteNetto * entnahmeMonate;
 
     // 4b. Privates ETF-Depot Berechnung (schrittweise FIFO-Entnahmesimulation inkl. Steuerstundung)
     const etfSparrateMonat =
       p.vergleichsmodus === 'netto' ? effektiverNettoEinsatzMonat : p.eigenbeitragMonat;
-    const etfEinzahlungenGesamt = etfSparrateMonat * ansparMonate;
+    const etfEinzahlungenGesamt = avAccum.etfMonthlyDeposits.reduce((acc, v) => acc + v, 0);
     const etfFifo = simulateEtfFifoWithdrawal({
       sparrateMonat: etfSparrateMonat,
+      monthlyDeposits: avAccum.etfMonthlyDeposits,
       rAnspar: rEtfAnspar,
       ansparMonate,
       rAuszahlung: rEtfAuszahlung,
@@ -958,11 +1366,13 @@
           : 0;
     const diffMonatsrenteNetto = avMonatsrenteNetto - etfMonatsrenteNetto;
 
-    // 4d. bAV & Gesamtüberblick im Alter (nachrichtlich)
+    // 4d. bAV & Gesamtüberblick im Alter (nachrichtlich inkl. KV/PV-Freibetrag § 226 Abs. 2 SGB V & KiSt)
     const bavMonatsbeitrag = p.bavEigenbeitrag + p.bavAgZuschuss;
     const bavBruttoEndkapital = futureValueMonthly(bavMonatsbeitrag, rBavAnspar, ansparMonate);
     const bavMonatsrenteBrutto = annuityMonthly(bavBruttoEndkapital, rBavAuszahlung, entnahmeMonate);
-    const bavMonatsrenteNetto = bavMonatsrenteBrutto * Math.max(0, 1 - p.grenzsteuerAlter / 100);
+    const bavKvPv = calcBavKvPvMonthly(bavMonatsrenteBrutto, p.anzahlKinder);
+    const bavSteuerpflichtigMonat = Math.max(0, bavMonatsrenteBrutto - bavKvPv.totalKvPv);
+    const bavMonatsrenteNetto = Math.max(0, bavSteuerpflichtigMonat * (1 - avEStKistSatz));
 
     const grvNachKvPvMonat = p.gesetzlicheRenteBrutto * (1 - p.kvpvRente / 100);
     const grvSteuerpflichtigNachKvPvMonat = Math.max(
@@ -970,7 +1380,7 @@
       p.gesetzlicheRenteBrutto * (p.besteuerungsanteilRente / 100) -
         p.gesetzlicheRenteBrutto * (p.kvpvRente / 100)
     );
-    const zvEAlterMonat = grvSteuerpflichtigNachKvPvMonat + bavMonatsrenteBrutto;
+    const zvEAlterMonat = grvSteuerpflichtigNachKvPvMonat + bavSteuerpflichtigMonat;
     const zvEAlterJahr = zvEAlterMonat * 12;
 
     // 5. Jährliche Zeitreihe über Anspar- und Entnahmephase
@@ -981,9 +1391,20 @@
     const timeline = [];
     for (let age = p.aktuellesAlter; age <= p.endAlter; age++) {
       if (age <= p.rentenAlter) {
-        const elapsedMonths = (age - p.aktuellesAlter) * 12;
-        const avBrutto = futureValueMonthly(avSparrateMonat, rAvAnspar, elapsedMonths);
-        const avNetto = avBrutto * (1 - avAbgabenSatz);
+        const yearIdx = age - p.aktuellesAlter;
+        const avFundedY = avAccum.yearlyFundedBrutto[yearIdx] || 0;
+        const avUnfundedY = avAccum.yearlyUnfundedBrutto[yearIdx] || 0;
+        const avUnfundedContribY = avAccum.yearlyUnfundedContrib[yearIdx] || 0;
+        const avBrutto = avFundedY + avUnfundedY;
+
+        let avNetto;
+        if (age === p.rentenAlter) {
+          avNetto = avNettoEndkapital;
+        } else {
+          const unfGainY = Math.max(0, avUnfundedY - avUnfundedContribY);
+          const unfTaxY = unfGainY * (halbeinkuenfteAktiv ? 0.5 : 1.0) * avEStKistSatz;
+          avNetto = Math.max(0, avFundedY * (1 - avAbgabenSatz) + (avUnfundedY - unfTaxY));
+        }
 
         let etfBrutto;
         let etfNetto;
@@ -991,8 +1412,8 @@
           etfBrutto = etfBruttoEndkapital;
           etfNetto = etfNettoEndkapital;
         } else {
-          etfBrutto = futureValueMonthly(etfSparrateMonat, rEtfAnspar, elapsedMonths);
-          const etfEinz = etfSparrateMonat * elapsedMonths;
+          etfBrutto = etfFifo.yearlyAccumBrutto[yearIdx] || 0;
+          const etfEinz = etfFifo.yearlyAccumContrib[yearIdx] || 0;
           const etfGew = Math.max(0, etfBrutto - etfEinz);
           const etfTaxProj =
             etfGewinn > 0 ? etfGew * etfEffGainTaxFactor : etfBrutto * etfEffCapTaxRatio;
@@ -1044,10 +1465,10 @@
       }
     }
 
-    const soliEstimate = estimateGermanSoli2026(p);
-    const grenzsteuerHeuteEstimate = estimateGrenzsteuerHeute2026(p);
-    const grenzsteuerAlterEstimate = estimateGrenzsteuerAlter2026(p);
-    const vorabpauschaleEstimate = estimateVorabpauschaleDrag(p);
+    const vorabpauschaleEstimate = estimateVorabpauschaleDrag({
+      ...p,
+      sparrateMonat: etfSparrateMonat,
+    });
 
     return {
       inputs: p,
@@ -1060,12 +1481,15 @@
         ansparMonate,
         entnahmeJahre,
         entnahmeMonate,
+        kinderJahreEff: avAccum.kinderJahreEff,
       },
       foerderung: {
         eigenbeitragJahr,
+        mindestbeitragErfuellt: foerdRef.mindestbeitragErfuellt,
         zulageStufe1Euro,
         zulageStufe2Euro,
         kinderzulageEuro,
+        berufseinsteigerBonusEuro,
         zulageGesamt,
         sonderausgaben,
         steuersatzHeuteEffektiv,
@@ -1087,13 +1511,18 @@
         zulagenGesamt: avZulagenGesamt,
         steuererstattungGesamt: avSteuererstattungGesamt,
         effektiverNettoEinsatzGesamt: avEffektiverNettoEinsatzGesamt,
+        fundedBruttoEndkapital: avFundedBrutto,
+        unfundedBruttoEndkapital: avUnfundedBrutto,
+        halbeinkuenfteAktiv,
         bruttoEndkapital: avBruttoEndkapital,
         gewinn: avGewinn,
         abgabenSatz: avAbgabenSatz,
+        effektiverSteuerSatzGesamt: avEffektiverSteuerSatzGesamt,
         steuerBeiRenteneintritt: avSteuerBeiRenteneintritt,
         nettoEndkapital: avNettoEndkapital,
         einmalentnahmeBrutto: avEinmalentnahmeBrutto,
         einmalentnahmeNetto: avEinmalentnahmeNetto,
+        einmalentnahmeSteuerSatz: avEinmalentnahmeSteuerSatz,
         restkapitalBrutto: avRestkapitalBrutto,
         restkapitalNetto: avRestkapitalNetto,
         monatsrenteBrutto: avMonatsrenteBrutto,
@@ -1124,6 +1553,7 @@
         grvNachKvPvMonat,
         bavBruttoEndkapital,
         bavMonatsrenteBrutto,
+        bavKvPvMonat: bavKvPv.totalKvPv,
         bavMonatsrenteNetto,
         zvEAlterMonat,
         zvEAlterJahr,
@@ -1185,7 +1615,9 @@
       if (key === 'grenzsteuerHeute' && state.grenzsteuerHeuteAuto) continue;
       if (key === 'abgeltungsteuer' && state.abgeltungsteuerAuto) continue;
       if (key === 'steuerDrag' && state.steuerDragAuto) continue;
+      if (key === 'sparerPauschbetrag' && state.sparerPauschbetragAuto) continue;
       if (key === 'grenzsteuerAlter' && state.grenzsteuerAlterAuto) continue;
+      if (key === 'kinderzulageJahre' && state.anzahlKinder <= 0) continue;
       if (state[key] !== DEFAULTS[key]) {
         params.set(key, String(state[key]));
       }
@@ -1260,12 +1692,12 @@
     // A. Persönlich & Zeitraum
     aktuellesAlter: {
       title: 'Aktuelles Alter',
-      text: 'Dein heutiges Lebensalter in Jahren. Bestimmt zusammen mit dem Renteneintrittsalter die Dauer der Ansparphase und damit die Stärke des Zinseszinseffekts.',
+      text: 'Dein heutiges Lebensalter in Jahren. Bestimmt zusammen mit dem Renteneintrittsalter die Dauer der Ansparphase. Bei Vertragsbeginn vor dem 25. Lebensjahr berücksichtigt der Rechner automatisch den einmaligen 200 € Berufseinsteigerbonus.',
     },
     rentenAlter: {
       title: 'Renteneintrittsalter',
       badge: 'Regelgrenze 67 J.',
-      text: 'Alter, ab dem die Einzahlungen enden und die Entnahmephase beginnt. Die gesetzliche Regelaltersgrenze liegt in Deutschland für ab 1964 Geborene bei 67 Jahren; frühere oder spätere Renteneintritte sind hier frei simulierbar.',
+      text: 'Alter, ab dem die Einzahlungen enden und die Entnahmephase beginnt. Die gesetzliche Regelaltersgrenze liegt in Deutschland für ab 1964 Geborene bei 67 Jahren; ab Alter 62 und mindestens 12 Jahren Laufzeit greift für ungeförderte Überhangbeiträge das Halbeinkünfteverfahren.',
     },
     endAlter: {
       title: 'Endalter / Entnahmehorizont',
@@ -1273,18 +1705,23 @@
     },
     anzahlKinder: {
       title: 'Anzahl Kinder (zulagenberechtigt)',
-      text: 'Anzahl der Kinder, für die Kindergeldanspruch besteht. Für jedes Kind erhöht sich die staatliche Förderung im AV-Depot um die Kinderzulage — vorausgesetzt, du zahlst mindestens 300 € Eigenbeitrag pro Jahr ein.',
+      text: 'Anzahl der Kinder, für die Kindergeldanspruch besteht. Für jedes Kind gewährt der Staat nach dem Altersvorsorgereformgesetz 1 € Kinderzulage je 1 € Eigenbeitrag (max. 300 €/Kind & Jahr, ab 120 € Mindestbeitrag) — zeitlich begrenzt auf die gewählte Kindergeld-Bezugsdauer.',
+    },
+    kinderzulageJahre: {
+      title: 'Kinderzulagen-Bezugsdauer',
+      badge: 'Kindergeld-Zeitraum',
+      text: 'Anzahl der Jahre innerhalb deiner Ansparphase, in denen tatsächlich Kindergeld bezogen wird (gesetzlich bis maximal zum 25. Lebensjahr in Ausbildung/Studium). Nach Ablauf dieser Jahre entfällt die Kinderzulage automatisch im Modell.',
     },
 
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: {
       title: 'Bruttojahresgehalt',
-      text: 'Dein jährliches Bruttoeinkommen dient zur automatischen Berechnung deines Grenzsteuersatzes (§ 32a EStG 2026) und des Solidaritätszuschlags über das geschätzte zu versteuernde Einkommen (zvE nach Sozialabgaben).',
+      text: 'Dein jährliches Bruttoeinkommen dient zur automatischen Berechnung deines Grenzsteuersatzes (§ 32a EStG 2026), der exakten ESt-/Soli-Ersparnis in der Günstigerprüfung und des Solidaritätszuschlags über das geschätzte zu versteuernde Einkommen.',
     },
     grenzsteuerHeute: {
       title: 'Persönlicher Grenzsteuersatz heute',
       badge: '§ 32a EStG 2026',
-      text: 'Wird im Auto-Modus direkt nach dem ESt-Tarif 2026 aus Bruttogehalt, Veranlagungsart (Einzel/Splitting), Bundesland und Kinderfreibetrag abgeleitet. Je höher dieser Satz heute liegt, desto größer fällt die Steuererstattung über die Günstigerprüfung aus. Jederzeit manuell anpassbar.',
+      text: 'Wird im Auto-Modus direkt nach dem ESt-Tarif 2026 aus Bruttogehalt, Veranlagungsart (Einzel/Splitting), Bundesland und Kinderfreibetrag abgeleitet. In der Günstigerprüfung wird im Auto-Modus die exakte ESt-Differenz (inkl. Soli-Grenzbelastung) berechnet.',
     },
     bundesland: {
       title: 'Bundesland',
@@ -1294,43 +1731,44 @@
     veranlagung: {
       title: 'Veranlagungsart',
       badge: 'Grund- vs. Splittingtarif',
-      text: 'Einzelveranlagung (Grundtabelle, Soli-Freigrenze 20.350 € ESt) oder Zusammenveranlagung für Ehepaare (Splittingtabelle, halbiertes Progressions-zvE für den Grenzsteuersatz heute & im Alter sowie doppelte Soli-Freigrenze 40.700 € ESt).',
+      text: 'Einzelveranlagung (Grundtabelle, 1.000 € Sparer-Pauschbetrag, 20.350 € Soli-Freigrenze) oder Zusammenveranlagung für Ehepaare (Splittingtabelle, doppelter Pauschbetrag 2.000 €, doppelte Soli-Freigrenze 40.700 €).',
     },
     kirchensteuerPflicht: {
       title: 'Kirchensteuerpflichtig',
       badge: 'Auto nach Bundesland',
-      text: 'Wenn aktiv, gilt automatisch der Kirchensteuersatz deines Bundeslandes (8 % BY/BW, 9 % übrige Länder): erhöht sowohl die Steuererstattung beim AV-Depot (Sonderausgabenabzug) als auch die Abgeltungsteuer beim ETF-Depot (27,82 % bzw. 28,00 % statt 26,375 %).',
+      text: 'Wenn aktiv, gilt automatisch der Kirchensteuersatz deines Bundeslandes (8 % BY/BW, 9 % übrige Länder): erhöht heute die Steuererstattung beim AV-Depot, im ETF-Depot die Abgeltungsteuer (27,82 % bzw. 28,00 % statt 26,375 %) und im Alter die Steuerlast auf AV-Depot & bAV.',
     },
     soliHeute: {
       title: 'Solidaritätszuschlag heute (automatisch)',
       badge: '§§ 3, 4 SolzG 2026/27',
-      text: 'Wird automatisch bundeseinheitlich aus Bruttojahresgehalt, Kinderzahl und Veranlagungsart ermittelt: 0 % bis zur Freigrenze (20.350 € ESt bzw. 40.700 € bei Splitting), gleitender Anstieg in der Milderungszone und volle 5,5 % darüber. Über „Gesetzliche entsperren“ bei Bedarf manuell anpassbar.',
+      text: 'Wird automatisch bundeseinheitlich ermittelt: 0 % bis zur Freigrenze (20.350 € ESt bzw. 40.700 € Splitting), Milderungszone darüber (Durchschnitts-Soli angezeigt, aber 11,9 % Grenz-Soli nach § 4 Satz 2 SolzG bei der Steuererstattung!) und volle 5,5 % in der Vollzone.',
     },
 
     // C. Altersvorsorgedepot (AV-Depot ab 2027)
     eigenbeitragMonat: {
       title: 'Monatlicher Eigenbeitrag',
-      text: 'Betrag, den du monatlich selbst in das Altersvorsorgedepot überweist. Staatlich gefördert werden bis zu 150 €/Monat (1.800 €/Jahr); darüber hinausgehende Beiträge laufen ungefördert mit.',
+      badge: 'BGBl. 2026 I Nr. 156',
+      text: 'Dein monatlicher Eigenbeitrag ins Altersvorsorgedepot. Gesetzlicher Mindesteigenbeitrag für Zulagen: 10 €/M. (120 €/J.). Staatlich gefördert werden bis 150 €/M. (1.800 €/J.). Überhangbeiträge (bis 6.840 €/J.) werden im Alter nur auf Erträge besteuert (Halbeinkünfteverfahren 50 % steuerfrei ab Alter 62 & 12 J. Laufzeit).',
     },
     zulageStufe1: {
       title: 'Zulage Stufe 1 (bis 360 €/Jahr)',
       badge: 'Gesetzlich (Reform 2027)',
-      text: 'Im Gesetzentwurf zum Altersvorsorgedepot ab 2027 fest vorgesehener Fördersatz von 50 % auf die ersten 360 € Eigenbeitrag pro Jahr (entspricht bis zu 180 € Grundzulage). Standardmäßig gesperrt.',
+      text: 'Gesetzlich festgelegter Fördersatz von 50 % auf die ersten 360 € Eigenbeitrag pro Jahr (entspricht bis zu 180 € Grundzulage, ab 120 € Mindestbeitrag). Die ZfA-Gutschrift erfolgt realistisch mit 1 Jahr Zeitversatz.',
     },
     zulageStufe2: {
       title: 'Zulage Stufe 2 (360,01–1.800 €/Jahr)',
       badge: 'Gesetzlich (Reform 2027)',
-      text: 'Gesetzlich vorgesehener Fördersatz von 25 % für den jährlichen Eigenbeitrag zwischen 360,01 € und 1.800 € (bis zu 360 € weitere Grundzulage — zusammen maximal 540 € Grundzulage pro Jahr).',
+      text: 'Gesetzlich festgelegter Fördersatz von 25 % für den jährlichen Eigenbeitrag zwischen 360,01 € und 1.800 € (bis zu 360 € weitere Grundzulage — zusammen maximal 540 € Grundzulage pro Jahr).',
     },
     kinderzulageProKind: {
       title: 'Kinderzulage pro Kind & Jahr',
       badge: 'Gesetzlich (Reform 2027)',
-      text: 'Gesetzlich vorgesehener Zuschuss von 300 € jährlich je kindergeldberechtigtem Kind. Voraussetzung ist ein eigener Jahresbeitrag von mindestens 300 € (25 €/Monat).',
+      text: 'Proportionale Kinderzulage nach Altersvorsorgereformgesetz: 1 € Zuschuss je 1 € Eigenbeitrag, maximal 300 € jährlich pro kindergeldberechtigtem Kind (ab 120 € Mindesteigenbeitrag/Jahr; 300 € Eigenbeitrag für volle Kinderzulage).',
     },
     guenstigerpruefungAktiv: {
       title: 'Günstigerprüfung aktivieren',
-      badge: '§ 10a EStG',
-      text: 'Das Finanzamt prüft automatisch, ob der Sonderausgabenabzug (bis 1.800 € Eigenbeitrag + Zulagen) steuerlich günstiger ist als die Zulage allein. Die Differenz wird dir per Steuererklärung erstattet und reduziert deinen effektiven Netto-Einsatz.',
+      badge: '§ 10a Abs. 2 EStG',
+      text: 'Das Finanzamt prüft automatisch, ob der Sonderausgabenabzug (bis 1.800 € Eigenbeitrag + Zulagen) steuerlich günstiger ist als die Zulage allein. Im Auto-Modus wird die exakte § 32a-ESt-Differenz zzgl. Grenz-Soli (11,9 % in der Milderungszone) und ggf. KiSt berechnet.',
     },
     kostenAv: {
       title: 'Depot- & ETF-Kosten (TER)',
@@ -1338,8 +1776,8 @@
     },
     einmalentnahmeProzent: {
       title: 'Einmalentnahme bei Renteneintritt',
-      badge: 'Max. 30 % gesetzlich',
-      text: 'Optionaler Kapitalanteil (gesetzlich bis höchstens 30 % zulässig), den du dir zum Rentenbeginn auf einen Schlag auszahlen lassen kannst. Der Betrag wird voll nachgelagert besteuert; der Rest wird verrentet.',
+      badge: 'Max. 30 % · Progression!',
+      text: 'Optionaler Kapitalanteil (gesetzlich bis höchstens 30 % zulässig), den du dir zum Rentenbeginn auf einen Schlag auszahlen lassen kannst. Achtung: Nach § 22 Nr. 5 EStG gilt keine Fünftelregelung — der Einmalbetrag löst im Auszahlungsjahr die reguläre Tarifprogression (bis 42 %/45 % + ggf. Soli/KiSt) aus.',
     },
 
     // D. Privates ETF-Depot
@@ -1359,17 +1797,22 @@
     teilfreistellung: {
       title: 'ETF-Teilfreistellung',
       badge: 'Gesetzlich (§ 20 InvStG)',
-      text: 'Bei Aktienfonds/-ETFs mit mindestens 51 % Aktienquote bleiben nach § 20 Abs. 1 InvStG pauschal 30 % aller Erträge und Kursgewinne steuerfrei. Der effektive Steuersatz sinkt dadurch auf 18,4625 %.',
+      text: 'Bei Aktienfonds/-ETFs mit mindestens 51 % Aktienquote bleiben nach § 20 Abs. 1 InvStG pauschal 30 % aller Erträge und Kursgewinne steuerfrei. Der effektive Steuersatz sinkt dadurch auf 18,4625 % (ohne KiSt).',
     },
     steuerDrag: {
       title: 'Steuer-Drag Vorabpauschale (thesaurierend)',
       badge: '§§ 18, 19 InvStG',
-      text: 'Automatisch berechnet für einen thesaurierenden Aktien-ETF mit aktuellem BMF-Basiszins 2026 (3,20 % → 2,24 % Basisertrag). Da gezahlte Vorabpauschalen beim Verkauf voll angerechnet werden (§ 19 InvStG), entspricht der echte Rendite-Drag exakt dem verlorenen Zinseszins auf die vorab gezahlte Steuer. Jederzeit manuell anpassbar.',
+      text: 'Dynamisch berechnet für einen thesaurierenden Aktien-ETF mit BMF-Basiszins 2026 (3,20 % → 2,24 % Basisertrag). Gezahlte Vorabpauschalen werden beim Verkauf voll angerechnet (§ 19 InvStG), sodass nur der verlorene Zinseszins als Drag zählt. Ist dein Sparer-Pauschbetrag in der Ansparphase frei, entfallen frühe Vorabpauschalen komplett.',
     },
     sparerPauschbetrag: {
-      title: 'Sparer-Pauschbetrag im Alter',
+      title: 'Sparer-Pauschbetrag',
       badge: '§ 20 Abs. 9 EStG',
-      text: 'Jährlicher Freibetrag für Kapitalerträge (gesetzlich 1.000 € für Ledige bzw. 2.000 € für Verheiratete). Wird in der FIFO-Entnahmesimulation exakt jahrweise auf die realisierten Gewinne (nach Teilfreistellung) angerechnet — ungenutzte Reste verfallen am Jahresende.',
+      text: 'Jährlicher Freibetrag für Kapitalerträge: im Auto-Modus automatisch 1.000 €/J. bei Einzelveranlagung und 2.000 €/J. bei Zusammenveranlagung (Splitting). Wird in der FIFO-Entnahmesimulation exakt jahrweise auf realisierte Gewinne (nach Teilfreistellung) angerechnet.',
+    },
+    pauschbetragAnsparFrei: {
+      title: 'Sparer-Pauschbetrag in Ansparphase frei',
+      badge: '§ 18 InvStG + § 20 EStG',
+      text: 'Wenn aktiv, steht dein Sparer-Pauschbetrag (1.000 € / 2.000 €) auch während der Ansparphase für dieses Depot zur Verfügung und stellt die Vorabpauschale in den frühen Sparjahren komplett steuerfrei. Deaktiviere den Schalter, falls dein Freibetrag bereits durch Tagesgeld/andere Anlagen verbraucht ist.',
     },
 
     // E. Rendite & Inflation
@@ -1399,7 +1842,7 @@
     grenzsteuerAlter: {
       title: 'Grenzsteuersatz im Alter (AV & bAV)',
       badge: '§ 32a EStG 2026',
-      text: 'Wird im Auto-Modus automatisch als effektiver Grenzsteuersatz auf deine zusätzliche AV-Rente aus dem geschätzten Alterseinkommen (gesetzliche Rente nach KV/PV + bAV + AV-Rente in heutiger Kaufkraft, inkl. Einzel-/Splittingtarif) ermittelt. Jederzeit manuell anpassbar.',
+      text: 'Wird im Auto-Modus aus deinem geschätzten Alterseinkommen (GRV nach KV/PV + bAV nach KV/PV + AV-Rente in heutiger Kaufkraft, inkl. Einzel-/Splittingtarif) ermittelt. Kirchensteuer (falls aktiv) und ggf. Alters-Soli werden automatisch zusätzlich auf AV-Depot & bAV angewendet.',
     },
     kvpvAvDepot: {
       title: 'KV/PV-Beitrag auf AV-Depot',
@@ -1420,7 +1863,8 @@
     },
     bavEigenbeitrag: {
       title: 'bAV-Eigenbeitrag pro Monat',
-      text: 'Dein eigener monatlicher Beitrag in eine betriebliche Altersvorsorge (z. B. per Entgeltumwandlung). Wird nachrichtlich zur Abschätzung deiner Gesamtrente herangezogen.',
+      badge: '§ 226 Abs. 2 SGB V',
+      text: 'Dein eigener monatlicher Beitrag in eine betriebliche Altersvorsorge. Im Alter werden automatisch KV-Beiträge oberhalb des gesetzlichen Freibetrags (197,75 €/M. in 2026) und PV-Beiträge oberhalb der Freigrenze berücksichtigt und steuermindernd angesetzt.',
     },
     bavAgZuschuss: {
       title: 'bAV-Arbeitgeberzuschuss pro Monat',
@@ -1583,6 +2027,30 @@
         persistState(state);
         render(calculateScenario(state));
         showToast('Eigenbeitrag auf Fördermaximum (150 €/Monat) gesetzt');
+      });
+    }
+
+    // Button: Eigenbeitrag auf gesetzlichen Mindesteigenbeitrag (10 €/Monat) setzen
+    const eigenbeitragMinBtn = document.getElementById('btn-eigenbeitrag-min');
+    if (eigenbeitragMinBtn) {
+      eigenbeitragMinBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, eigenbeitragMonat: 10 });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Eigenbeitrag auf Mindesteigenbeitrag (10 €/Monat) gesetzt');
+      });
+    }
+
+    // Button: Sparer-Pauschbetrag wieder automatisch nach Veranlagungsart setzen
+    const sparerPauschAutoBtn = document.getElementById('btn-sparer-pauschbetrag-auto');
+    if (sparerPauschAutoBtn) {
+      sparerPauschAutoBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, sparerPauschbetragAuto: true });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Sparer-Pauschbetrag wieder automatisch nach Veranlagungsart gesetzt');
       });
     }
 
@@ -1923,6 +2391,8 @@
 
     function readFormValues(changedKey) {
       const isSteuerDragEdit = changedKey === 'steuerDrag' || changedKey === 'steuerDrag_range';
+      const isSparerPauschEdit =
+        changedKey === 'sparerPauschbetrag' || changedKey === 'sparerPauschbetrag_range';
       const isGrenzHeuteEdit =
         changedKey === 'grenzsteuerHeute' || changedKey === 'grenzsteuerHeute_range';
       const isGrenzAlterEdit =
@@ -1931,6 +2401,7 @@
         soliAuto: statutoryLocked,
         abgeltungsteuerAuto: statutoryLocked,
         steuerDragAuto: isSteuerDragEdit ? false : state.steuerDragAuto,
+        sparerPauschbetragAuto: isSparerPauschEdit ? false : state.sparerPauschbetragAuto,
         grenzsteuerHeuteAuto: isGrenzHeuteEdit ? false : state.grenzsteuerHeuteAuto,
         grenzsteuerAlterAuto: isGrenzAlterEdit ? false : state.grenzsteuerAlterAuto,
       };
@@ -1939,6 +2410,7 @@
           key === 'soliAuto' ||
           key === 'abgeltungsteuerAuto' ||
           key === 'steuerDragAuto' ||
+          key === 'sparerPauschbetragAuto' ||
           key === 'grenzsteuerHeuteAuto' ||
           key === 'grenzsteuerAlterAuto' ||
           key === 'kirchensteuerHeute'
@@ -1948,7 +2420,11 @@
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const checked = form.querySelector(`input[name="${key}"]:checked`);
           raw[key] = checked ? checked.value : DEFAULTS[key];
-        } else if (key === 'guenstigerpruefungAktiv' || key === 'kirchensteuerPflicht') {
+        } else if (
+          key === 'guenstigerpruefungAktiv' ||
+          key === 'kirchensteuerPflicht' ||
+          key === 'pauschbetragAnsparFrei'
+        ) {
           const el = document.getElementById(key);
           raw[key] = el ? el.checked : DEFAULTS[key];
         } else {
@@ -1992,10 +2468,11 @@
       state = sanitizeInputs(next);
       updateDynamicAgeConstraints(state);
 
-      // Live-Sync für automatisch abgeleitete Felder (Soli, Abgeltungsteuer, Grenzsteuersätze, Vorabpauschale)
+      // Live-Sync für automatisch abgeleitete Felder (Soli, Abgeltungsteuer, Pauschbetrag, Grenzsteuersätze, Vorabpauschale)
       if (state.soliAuto) syncAutoFieldControl('soliHeute', state.soliHeute);
       if (state.grenzsteuerHeuteAuto) syncAutoFieldControl('grenzsteuerHeute', state.grenzsteuerHeute);
       if (state.abgeltungsteuerAuto) syncAutoFieldControl('abgeltungsteuer', state.abgeltungsteuer);
+      if (state.sparerPauschbetragAuto) syncAutoFieldControl('sparerPauschbetrag', state.sparerPauschbetrag);
       if (state.steuerDragAuto) syncAutoFieldControl('steuerDrag', state.steuerDrag);
       if (state.grenzsteuerAlterAuto) syncAutoFieldControl('grenzsteuerAlter', state.grenzsteuerAlter);
 
@@ -2048,6 +2525,7 @@
           key === 'soliAuto' ||
           key === 'abgeltungsteuerAuto' ||
           key === 'steuerDragAuto' ||
+          key === 'sparerPauschbetragAuto' ||
           key === 'grenzsteuerHeuteAuto' ||
           key === 'grenzsteuerAlterAuto' ||
           key === 'kirchensteuerHeute'
@@ -2057,7 +2535,11 @@
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const radio = form.querySelector(`input[name="${key}"][value="${s[key]}"]`);
           if (radio) radio.checked = true;
-        } else if (key === 'guenstigerpruefungAktiv' || key === 'kirchensteuerPflicht') {
+        } else if (
+          key === 'guenstigerpruefungAktiv' ||
+          key === 'kirchensteuerPflicht' ||
+          key === 'pauschbetragAnsparFrei'
+        ) {
           const el = document.getElementById(key);
           if (el) el.checked = Boolean(s[key]);
         } else {
@@ -2150,6 +2632,12 @@
       );
       setText('summary-group-a', `${p.aktuellesAlter} → ${p.rentenAlter} → ${p.endAlter} J.`);
 
+      // Kinderzulagen-Bezugsdauer nur anzeigen, wenn mindestens 1 Kind gewählt ist
+      const fieldKinderJahre = document.getElementById('field-kinderzulage-jahre');
+      if (fieldKinderJahre) {
+        fieldKinderJahre.hidden = p.anzahlKinder <= 0;
+      }
+
       const soliShort =
         p.soliHeute > 0 ? `Soli ${pct1Formatter.format(p.soliHeute)} %` : 'kein Soli';
       setText('summary-group-b', `${pct1Formatter.format(p.grenzsteuerHeute)} % · ${soliShort}`);
@@ -2180,7 +2668,7 @@
       setText(
         'kirchensteuer-hint',
         p.kirchensteuerPflicht
-          ? `Aktiv: ${p.kirchensteuerHeute} % (${bl.name} · Abgeltungst. ${pct2Formatter.format(autoAbgelt)} %)`
+          ? `Aktiv: ${p.kirchensteuerHeute} % (${bl.name} · wirkt heute, auf ETF ${pct2Formatter.format(autoAbgelt)} % & im Alter)`
           : `Aus: 0 % (${bl.name}: ${bl.kist} % falls kirchensteuerpflichtig)`
       );
       setText(
@@ -2192,7 +2680,7 @@
             : 'Ohne KiSt: 25 % KESt + 5,5 % Soli = 26,375 %.'
       );
 
-      // Soli-Auto-Statuszeile
+      // Soli-Auto-Statuszeile (inkl. Hinweis auf 11,9 % Grenz-Soli in der Milderungszone)
       const soliHintEl = document.getElementById('soli-status-hint');
       if (soliHintEl && soliEstimate) {
         soliHintEl.classList.remove('soli-zone-null', 'soli-zone-milderung', 'soli-zone-voll');
@@ -2203,14 +2691,14 @@
           soliHintEl.textContent = `Kein Soli: gesch. ESt ${fmtEur(soliEstimate.estSoli)} ≤ ${fmtEur(soliEstimate.freigrenze)} Freigrenze`;
         } else if (soliEstimate.zone === 'milderung') {
           soliHintEl.classList.add('soli-zone-milderung');
-          soliHintEl.textContent = `Milderungszone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → ca. ${fmtEur(soliEstimate.soliEuro)}/J. Soli`;
+          soliHintEl.textContent = `Milderungszone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → ca. ${fmtEur(soliEstimate.soliEuro)}/J. (Grenz-Soli 11,9 % nach § 4 SolzG)`;
         } else {
           soliHintEl.classList.add('soli-zone-voll');
           soliHintEl.textContent = `Vollzone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → volle 5,5 % (ca. ${fmtEur(soliEstimate.soliEuro)}/J.)`;
         }
       }
 
-      // Vorabpauschale-Auto-Status (thesaurierender ETF)
+      // Vorabpauschale-Auto-Status (thesaurierender ETF inkl. Sparer-Pauschbetrag in Ansparphase)
       const dragBadgeEl = document.getElementById('steuerdrag-mode-badge');
       const dragHintTextEl = document.getElementById('steuerdrag-hint-text');
       const dragAutoBtn = document.getElementById('btn-steuerdrag-auto');
@@ -2221,10 +2709,18 @@
         }
         if (dragHintTextEl) {
           if (p.steuerDragAuto) {
-            dragHintTextEl.textContent =
-              vorabpauschaleEstimate.eqDragPct > 0
-                ? `Thesaurierend (Basiszins ${pct2Formatter.format(vorabpauschaleEstimate.basiszins)} %): ~${pct2Formatter.format(vorabpauschaleEstimate.annualPrepayPct)} %/J. Vorauszahlung (angerechnet) → ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} %/J. Zinseszins-Drag.`
-                : `Thesaurierend: Bei ${pct1Formatter.format(p.renditeAnspar)} % Rendite fällt keine Vorabpauschale an.`;
+            if (vorabpauschaleEstimate.annualPrepayPct <= 0) {
+              dragHintTextEl.textContent = `Thesaurierend: Bei ${pct1Formatter.format(p.renditeAnspar)} % Rendite fällt keine Vorabpauschale an.`;
+            } else if (
+              p.pauschbetragAnsparFrei &&
+              vorabpauschaleEstimate.yearsCoveredByAllowance >= horizon.ansparJahre
+            ) {
+              dragHintTextEl.textContent = `Sparer-Pauschbetrag (${fmtEur(p.sparerPauschbetrag)}/J.) deckt die Vorabpauschale in allen ${horizon.ansparJahre} Sparjahren steuerfrei ab → 0,00 %/J.`;
+            } else if (p.pauschbetragAnsparFrei && vorabpauschaleEstimate.yearsCoveredByAllowance > 0) {
+              dragHintTextEl.textContent = `Thesaurierend (Basiszins ${pct2Formatter.format(vorabpauschaleEstimate.basiszins)} %): erste ${vorabpauschaleEstimate.yearsCoveredByAllowance} J. frei durch Pauschbetrag → ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} %/J. Zinseszins-Drag.`;
+            } else {
+              dragHintTextEl.textContent = `Thesaurierend (Basiszins ${pct2Formatter.format(vorabpauschaleEstimate.basiszins)} %): ~${pct2Formatter.format(vorabpauschaleEstimate.annualPrepayPct)} %/J. Vorauszahlung (angerechnet) → ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} %/J. Zinseszins-Drag.`;
+            }
           } else {
             dragHintTextEl.textContent = `Manuell gesetzt (dynamischer Richtwert: ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} % p.a.).`;
           }
@@ -2234,20 +2730,48 @@
         }
       }
 
+      // Sparer-Pauschbetrag Auto/Manuell-Status (1.000 € Einzel / 2.000 € Splitting)
+      const spBadgeEl = document.getElementById('sparer-pauschbetrag-badge');
+      const spHintEl = document.getElementById('sparer-pauschbetrag-hint');
+      const spAutoBtn = document.getElementById('btn-sparer-pauschbetrag-auto');
+      const autoPausch = p.veranlagung === 'zusammen' ? 2000 : 1000;
+      const spVeranlagung = p.veranlagung === 'zusammen' ? 'Zusammenveranlagung' : 'Einzelveranlagung';
+      if (spBadgeEl) {
+        spBadgeEl.textContent = p.sparerPauschbetragAuto ? 'Auto' : 'Manuell';
+        spBadgeEl.classList.toggle('badge-auto-active', p.sparerPauschbetragAuto);
+      }
+      if (spHintEl) {
+        spHintEl.textContent = p.sparerPauschbetragAuto
+          ? `Auto (§ 20 Abs. 9 EStG): ${fmtEur(autoPausch)}/J. (${spVeranlagung}).`
+          : `Manuell gesetzt (gesetzl. Richtwert ${spVeranlagung}: ${fmtEur(autoPausch)}/J.).`;
+      }
+      if (spAutoBtn) {
+        spAutoBtn.hidden = p.sparerPauschbetragAuto;
+      }
+      setText(
+        'pauschbetrag-anspar-hint',
+        p.pauschbetragAnsparFrei
+          ? vorabpauschaleEstimate && vorabpauschaleEstimate.yearsCoveredByAllowance > 0
+            ? `Deckt die Vorabpauschale in den ersten ${vorabpauschaleEstimate.yearsCoveredByAllowance} Sparjahren steuerfrei ab`
+            : 'Rechnet freien Pauschbetrag in der Ansparphase auf die Vorabpauschale an'
+          : 'Aus: Pauschbetrag anderweitig verbraucht (Vorabpauschale ab Jahr 1 steuerpflichtig)'
+      );
+
       // Grenzsteuersatz im Alter Auto/Manuell-Status
       const gaBadgeEl = document.getElementById('grenzsteuer-alter-badge');
       const gaHintEl = document.getElementById('grenzsteuer-alter-hint');
       const gaAutoBtn = document.getElementById('btn-grenzsteuer-alter-auto');
       if (grenzsteuerAlterEstimate) {
         const veranlagungLabel = p.veranlagung === 'zusammen' ? 'Splitting' : 'Einzel';
+        const kistSuffix = p.kirchensteuerPflicht ? ` + ${p.kirchensteuerHeute} % KiSt` : '';
         if (gaBadgeEl) {
           gaBadgeEl.textContent = p.grenzsteuerAlterAuto ? 'Auto' : 'Manuell';
           gaBadgeEl.classList.toggle('badge-auto-active', p.grenzsteuerAlterAuto);
         }
         if (gaHintEl) {
           gaHintEl.textContent = p.grenzsteuerAlterAuto
-            ? `Auto (§ 32a EStG, ${veranlagungLabel}): gesch. zvE ${fmtEur(grenzsteuerAlterEstimate.zvEBasis)} → ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)} (real).`
-            : `Manuell gesetzt (Auto-Richtwert bei zvE ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)}: ${pct1Formatter.format(grenzsteuerAlterEstimate.rate)} %).`;
+            ? `Auto (§ 32a EStG, ${veranlagungLabel}${kistSuffix}): gesch. zvE ${fmtEur(grenzsteuerAlterEstimate.zvEBasis)} → ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)} (real).`
+            : `Manuell gesetzt (Auto-Richtwert bei zvE ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)}: ${pct1Formatter.format(grenzsteuerAlterEstimate.rate)} %${kistSuffix}).`;
         }
         if (gaAutoBtn) {
           gaAutoBtn.hidden = p.grenzsteuerAlterAuto;
@@ -2259,22 +2783,44 @@
         `${fmtEur(p.eigenbeitragMonat)}/M. · ${fmtEur(foerderung.zulageGesamt)} Zul.`
       );
 
-      // Hinweis ab > 150 €/Monat (1.800 €/Jahr) ohne weitere staatliche Förderung
+      // Hinweise zu Mindestbeitrag (< 10 €/M.) und Fördermaximum (> 150 €/M.)
       const capWarningEl = document.getElementById('eigenbeitrag-cap-warning');
       const capWarningTextEl = document.getElementById('eigenbeitrag-cap-warning-text');
+      const minWarningEl = document.getElementById('eigenbeitrag-min-warning');
+      const minWarningTextEl = document.getElementById('eigenbeitrag-min-warning-text');
       const eigenbeitragHintEl = document.getElementById('eigenbeitrag-hint');
+
       const overCapMonth = Math.max(0, p.eigenbeitragMonat - 150);
       const isOverCap = overCapMonth > 0.001;
+      const isUnderMin = p.eigenbeitragMonat > 0 && p.eigenbeitragMonat * 12 < AV_MINDESTEIGENBEITRAG_JAHR;
+
       if (capWarningEl && capWarningTextEl) {
         capWarningEl.hidden = !isOverCap;
         if (isOverCap) {
           const overCapYear = overCapMonth * 12;
-          capWarningTextEl.textContent = `Über 150 €/M. (1.800 €/J.) gibt es keine weitere Zulage oder Steuererstattung: ${fmtEur(overCapMonth)}/M. (${fmtEur(overCapYear)}/J.) laufen ungefördert mit — fürs private ETF-Depot meist attraktiver.`;
+          const halbNote =
+            horizon.ansparJahre >= 12 && p.rentenAlter >= 62
+              ? 'im Alter begünstigt über das Halbeinkünfteverfahren (50 % Ertragssteuerfreiheit).'
+              : 'im Alter voll ertragsbesteuert (Halbeinkünfte erst ab 12 J. & Alter 62).';
+          capWarningTextEl.textContent = `Über 150 €/M. (1.800 €/J.) gibt es keine weitere Zulage/Erstattung: ${fmtEur(overCapMonth)}/M. (${fmtEur(overCapYear)}/J.) laufen ungefördert mit — ${halbNote}`;
+        }
+      }
+      if (minWarningEl && minWarningTextEl) {
+        minWarningEl.hidden = !isUnderMin;
+        if (isUnderMin) {
+          minWarningTextEl.textContent = `Unter dem gesetzlichen Mindesteigenbeitrag von 120 €/Jahr (10 €/M.) entfallen sämtliche Zulagen und der Sonderausgabenabzug.`;
         }
       }
       if (eigenbeitragHintEl) {
-        eigenbeitragHintEl.hidden = isOverCap;
+        eigenbeitragHintEl.hidden = isOverCap || isUnderMin;
+        if (!isOverCap && !isUnderMin) {
+          eigenbeitragHintEl.textContent =
+            foerderung.berufseinsteigerBonusEuro > 0
+              ? `Max. gefördert: 150 €/M. · inkl. einmalig 200 € Berufseinsteigerbonus (< 25 J.)`
+              : 'Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr) · Mindestbeitrag 10 €/M.';
+        }
       }
+
       setText(
         'summary-group-d',
         p.vergleichsmodus === 'netto' ? 'Nach Steuer' : 'Gleiche Rate'
@@ -2371,17 +2917,23 @@
       setText('kpi-etf-rente', `${fmtEur(etf.monatsrenteNetto)} / M.`);
       const lumpNote =
         p.einmalentnahmeProzent > 0
-          ? `zzgl. ${fmtEur(av.einmalentnahmeNetto)} AV-Einmalentnahme`
+          ? `zzgl. ${fmtEur(av.einmalentnahmeNetto)} AV-Einmalentnahme (${fmtPct(av.einmalentnahmeSteuerSatz * 100)} Steuer)`
           : `Entnahme über ${horizon.entnahmeJahre} Jahre (bis Alter ${p.endAlter})`;
       setText('kpi-rente-foot', lumpNote);
 
       // KPI 4: Netto-Einsatz & Förderung
       setText('kpi-netto-einsatz', `${fmtEur(foerderung.effektiverNettoEinsatzMonat, 2)} / M.`);
       setText('kpi-foerderung-jahr', `${fmtEur(foerderung.foerderungJahr)} / J.`);
-      setText(
-        'kpi-foerderung-foot',
-        `${fmtEur(foerderung.zulageGesamt)} Zulage + ${fmtEur(foerderung.steuererstattungJahr)} Steuererstattung (${fmtPct(foerderung.foerderquotePct)})`
-      );
+      if (!foerderung.mindestbeitragErfuellt && p.eigenbeitragMonat > 0) {
+        setText('kpi-foerderung-foot', 'Unter 120 €/J. Mindestbeitrag → keine Förderung');
+      } else {
+        const bonusNote =
+          foerderung.berufseinsteigerBonusEuro > 0 ? ` · +200 € Startbonus` : '';
+        setText(
+          'kpi-foerderung-foot',
+          `${fmtEur(foerderung.zulageGesamt)} Zulage + ${fmtEur(foerderung.steuererstattungJahr)} Erstattung (${fmtPct(foerderung.foerderquotePct)})${bonusNote}`
+        );
+      }
     }
 
     function renderRetirementInfo(res) {
@@ -2390,9 +2942,13 @@
         'info-grv',
         `${fmtEur(retirementInfo.gesetzlicheRenteBrutto)} / ${fmtEur(retirementInfo.grvNachKvPvMonat)} / M.`
       );
+      const bavKvNote =
+        retirementInfo.bavKvPvMonat > 0.5
+          ? ` · KV/PV ${fmtEur(retirementInfo.bavKvPvMonat)}`
+          : '';
       setText(
         'info-bav',
-        `${fmtEur(retirementInfo.bavMonatsrenteBrutto)} / ${fmtEur(retirementInfo.bavMonatsrenteNetto)} / M.`
+        `${fmtEur(retirementInfo.bavMonatsrenteBrutto)} / ${fmtEur(retirementInfo.bavMonatsrenteNetto)} / M.${bavKvNote}`
       );
       setText(
         'info-zve',
@@ -2400,7 +2956,12 @@
       );
       setText('info-bav-cap', fmtEur(retirementInfo.bavBruttoEndkapital));
       setText('info-eff-tax-today', fmtPct(foerderung.steuersatzHeuteEffektiv * 100));
-      setText('info-eff-tax-retire', fmtPct(av.abgabenSatz * 100));
+      setText(
+        'info-eff-tax-retire',
+        av.unfundedBruttoEndkapital > 0.5
+          ? `${fmtPct(av.abgabenSatz * 100)} (eff. ${fmtPct(av.effektiverSteuerSatzGesamt * 100)})`
+          : fmtPct(av.abgabenSatz * 100)
+      );
     }
 
     function renderDetailTable(res) {
@@ -2408,6 +2969,25 @@
       if (!tbody) return;
 
       const { inputs: p, horizon, foerderung, av, etf } = res;
+
+      const zulageParts = [`${fmtEur(foerderung.zulageGesamt)}/J.`];
+      if (p.anzahlKinder > 0 && horizon.kinderJahreEff > 0) {
+        zulageParts.push(`Kinderzulage ${horizon.kinderJahreEff} J.`);
+      }
+      if (foerderung.berufseinsteigerBonusEuro > 0) {
+        zulageParts.push('inkl. 200 € Bonus < 25 J.');
+      }
+      zulageParts.push('1 J. ZfA-Versatz');
+
+      const avTaxSub =
+        av.unfundedBruttoEndkapital > 0.5
+          ? `AV: ${fmtPct(av.abgabenSatz * 100)} gefördert + ${av.halbeinkuenfteAktiv ? 'Halbeinkünfte (50 %)' : 'Ertragssteuer'} (${fmtPct(av.effektiverSteuerSatzGesamt * 100)} eff.) · ETF: FIFO-Barwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)})`
+          : `AV: ${fmtPct(av.abgabenSatz * 100)} (ESt${p.kirchensteuerPflicht ? '+KiSt' : ''}${p.kvpvAvDepot > 0 ? '+KV/PV' : ''}) · ETF: FIFO-Barwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)} über ${horizon.entnahmeJahre} J.)`;
+
+      const lumpSub =
+        p.einmalentnahmeProzent > 0
+          ? `AV-Depot: ${p.einmalentnahmeProzent} % gewählt · ${fmtPct(av.einmalentnahmeSteuerSatz * 100)} Steuerlast inkl. Progression (keine Fünftelregelung)`
+          : 'AV-Depot: 0 % Einmalentnahme gewählt';
 
       const rows = [
         { section: `Ansparphase (${horizon.ansparJahre} Jahre · Alter ${p.aktuellesAlter}–${p.rentenAlter})` },
@@ -2437,14 +3017,14 @@
         },
         {
           label: 'Staatliche Zulagen (gesamt)',
-          sub: `${fmtEur(foerderung.zulageGesamt)} pro Jahr`,
+          sub: zulageParts.join(' · '),
           avVal: av.zulagenGesamt,
           etfVal: 0,
         },
         {
           label: 'Steuererstattung heute (gesamt)',
           sub: p.guenstigerpruefungAktiv
-            ? `${fmtEur(foerderung.steuererstattungJahr)} pro Jahr (Günstigerprüfung aktiv)`
+            ? `${fmtEur(foerderung.steuererstattungJahr)}/J. (exakte § 32a ESt + Soli-Differenz)`
             : 'Günstigerprüfung deaktiviert',
           avVal: av.steuererstattungGesamt,
           etfVal: 0,
@@ -2470,7 +3050,7 @@
         },
         {
           label: 'Steuern & Abgaben im Alter (Barwert)',
-          sub: `AV: ${fmtPct(av.abgabenSatz * 100)} auf 100 % · ETF: FIFO-Steuerbarwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)} über ${horizon.entnahmeJahre} J.)`,
+          sub: avTaxSub,
           avVal: -av.steuerBeiRenteneintritt,
           etfVal: -etf.steuerBeiRenteneintritt,
         },
@@ -2485,7 +3065,7 @@
         { section: `Entnahmephase (${horizon.entnahmeJahre} Jahre · Alter ${p.rentenAlter}–${p.endAlter})` },
         {
           label: 'Einmalentnahme netto bei Renteneintritt',
-          sub: `AV-Depot: ${p.einmalentnahmeProzent} % Einmalentnahme gewählt`,
+          sub: lumpSub,
           avVal: av.einmalentnahmeNetto,
           etfVal: 0,
         },
@@ -2943,9 +3523,15 @@
   // Export für automatisierte Tests (Node.js) und globale Debugging-Inspektion
   const api = {
     BASISZINS_2026,
+    AV_MINDESTEIGENBEITRAG_JAHR,
+    AV_BERUFSEINSTEIGERBONUS,
+    AV_STEUERBEGUENSTIGT_MAX_JAHR,
+    BAV_KV_FREIBETRAG_2026,
     BUNDESLAENDER,
     DEFAULTS,
     calcESt2026,
+    calcTotalESt2026,
+    calcSoliFromEst2026,
     calcMarginalEStRate2026,
     getKirchensteuerRate,
     getAbgeltungsteuerRate,
@@ -2953,6 +3539,9 @@
     estimateGrenzsteuerHeute2026,
     estimateGrenzsteuerAlter2026,
     estimateVorabpauschaleDrag,
+    calcBavKvPvMonthly,
+    calcAvYearlyFoerderung,
+    simulateAvAccumulation,
     sanitizeInputs,
     toRealRate,
     futureValueMonthly,
