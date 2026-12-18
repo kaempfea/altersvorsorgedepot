@@ -801,8 +801,8 @@
 
     // D. Privates ETF-Depot
     vergleichsmodus: {
-      title: 'Vergleichsmodus',
-      text: '„Gleicher Netto-Einsatz“ investiert ins private ETF-Depot exakt das Geld, das dich das AV-Depot nach Steuererstattung effektiv kostet (fairster Liquiditätsvergleich). „Gleicher Beitrag“ investiert denselben Brutto-Eigenbeitrag.',
+      title: 'Sparrate im ETF-Depot (Vergleichsmodus)',
+      text: 'Legt fest, wie viel monatlich ins private ETF-Depot fließt: Bei „Nach Steuererstattung“ wird exakt deine echte Monatsbelastung aus dem AV-Depot angelegt (Eigenbeitrag minus Steuererstattung — fairster Vergleich). Bei „Gleiche Sparrate“ fließt 1:1 derselbe monatliche Betrag.',
     },
     kostenEtf: {
       title: 'Laufende Kosten ETF-Depot (TER)',
@@ -1440,7 +1440,13 @@
       );
       setText(
         'summary-group-d',
-        p.vergleichsmodus === 'netto' ? 'Netto-Einsatz' : 'Gleicher Beitrag'
+        p.vergleichsmodus === 'netto' ? 'Nach Steuer' : 'Gleiche Rate'
+      );
+      setText(
+        'vergleichsmodus-hint',
+        p.vergleichsmodus === 'netto'
+          ? `Du investierst ${fmtEur(foerderung.effektiverNettoEinsatzMonat, 2)}/M. ins ETF-Depot — genau deine echte Monatsbelastung beim AV-Depot nach Steuererstattung.`
+          : `Du investierst volle ${fmtEur(p.eigenbeitragMonat, 2)}/M. ins ETF-Depot — gleicher Einzahlbetrag wie beim AV-Depot (ohne Steuererstattung gegenzurechnen).`
       );
       setText(
         'summary-group-e',
@@ -1457,7 +1463,7 @@
         `${fmtEur(p.eigenbeitragMonat)} Eigenbeitrag + ${fmtEur(zulageMonat, 2)} Zulage/M.`
       );
       const modeText =
-        p.vergleichsmodus === 'netto' ? 'gleicher Netto-Einsatz' : 'gleicher monatlicher Beitrag';
+        p.vergleichsmodus === 'netto' ? 'nach Steuererstattung' : 'gleiche Sparrate';
       setText('pill-etf-rate', `${fmtEur(etf.sparrateMonat, 2)}/M. (${modeText})`);
 
       const modeBadge = document.getElementById('pill-inflation-mode');
