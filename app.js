@@ -562,8 +562,177 @@
   }
 
   /* ==========================================================================
-     3. DOM-Controller & Chart.js-Visualisierung
+     3. Metadaten (Gesetzliche Sperre & Info-Erklärungen) + DOM-Controller
      ========================================================================== */
+
+  const STATUTORY_KEYS = Object.freeze([
+    'zulageStufe1',
+    'zulageStufe2',
+    'kinderzulageProKind',
+    'abgeltungsteuer',
+    'teilfreistellung',
+  ]);
+
+  const FIELD_INFO = Object.freeze({
+    // A. Persönlich & Zeitraum
+    aktuellesAlter: {
+      title: 'Aktuelles Alter',
+      text: 'Dein heutiges Lebensalter in Jahren. Bestimmt zusammen mit dem Renteneintrittsalter die Dauer der Ansparphase und damit die Stärke des Zinseszinseffekts.',
+    },
+    rentenAlter: {
+      title: 'Renteneintrittsalter',
+      badge: 'Regelgrenze 67 J.',
+      text: 'Alter, ab dem die Einzahlungen enden und die Entnahmephase beginnt. Die gesetzliche Regelaltersgrenze liegt in Deutschland für ab 1964 Geborene bei 67 Jahren; frühere oder spätere Renteneintritte sind hier frei simulierbar.',
+    },
+    endAlter: {
+      title: 'Endalter / Entnahmehorizont',
+      text: 'Lebensalter, bis zu dem das gesamte Kapital bei Renteneintritt gleichmäßig als monatliche Netto-Zusatzrente aufgebraucht wird (vollständiger Kapitalverzehr bis 0 €).',
+    },
+    anzahlKinder: {
+      title: 'Anzahl Kinder (zulagenberechtigt)',
+      text: 'Anzahl der Kinder, für die Kindergeldanspruch besteht. Für jedes Kind erhöht sich die staatliche Förderung im AV-Depot um die Kinderzulage — vorausgesetzt, du zahlst mindestens 300 € Eigenbeitrag pro Jahr ein.',
+    },
+
+    // B. Einkommen & Steuern (Heute)
+    bruttoGehalt: {
+      title: 'Bruttojahresgehalt',
+      text: 'Orientierungswert für dein heutiges Einkommensniveau zur Einordnung des persönlichen Grenzsteuersatzes (z. B. Spitzensteuersatz 42 % ab ca. 68.480 € zu versteuerndem Jahreseinkommen).',
+    },
+    grenzsteuerHeute: {
+      title: 'Persönlicher Grenzsteuersatz heute',
+      text: 'Einkommensteuersatz auf deinen jeweils letzten verdienten Euro. Je höher dieser Satz heute liegt, desto höher fällt die zusätzliche Steuererstattung über die Günstigerprüfung beim AV-Depot aus.',
+    },
+    kirchensteuerHeute: {
+      title: 'Kirchensteuer heute',
+      text: 'Zuschlag auf die Einkommensteuer (8 % in Bayern und Baden-Württemberg, 9 % in allen anderen Bundesländern, 0 % ohne Kirchenmitgliedschaft). Erhöht den steuerlichen Vorteil beim Sonderausgabenabzug.',
+    },
+    soliHeute: {
+      title: 'Solidaritätszuschlag heute',
+      badge: '5,5 % ab Freigrenze',
+      text: 'Zuschlag von 5,5 % auf die Einkommensteuer. Seit 2021 zahlen rund 90 % der Steuerpflichtigen aufgrund der hohen Freigrenze keinen Soli mehr (0 %). Nur bei sehr hohen Einkommen aktivieren.',
+    },
+
+    // C. Altersvorsorgedepot (AV-Depot ab 2027)
+    eigenbeitragMonat: {
+      title: 'Monatlicher Eigenbeitrag',
+      text: 'Betrag, den du monatlich selbst in das Altersvorsorgedepot überweist. Staatlich gefördert werden bis zu 150 €/Monat (1.800 €/Jahr); darüber hinausgehende Beiträge laufen ungefördert mit.',
+    },
+    zulageStufe1: {
+      title: 'Zulage Stufe 1 (bis 360 €/Jahr)',
+      badge: 'Gesetzlich (Reform 2027)',
+      text: 'Im Gesetzentwurf zum Altersvorsorgedepot ab 2027 fest vorgesehener Fördersatz von 50 % auf die ersten 360 € Eigenbeitrag pro Jahr (entspricht bis zu 180 € Grundzulage). Standardmäßig gesperrt.',
+    },
+    zulageStufe2: {
+      title: 'Zulage Stufe 2 (360,01–1.800 €/Jahr)',
+      badge: 'Gesetzlich (Reform 2027)',
+      text: 'Gesetzlich vorgesehener Fördersatz von 25 % für den jährlichen Eigenbeitrag zwischen 360,01 € und 1.800 € (bis zu 360 € weitere Grundzulage — zusammen maximal 540 € Grundzulage pro Jahr).',
+    },
+    kinderzulageProKind: {
+      title: 'Kinderzulage pro Kind & Jahr',
+      badge: 'Gesetzlich (Reform 2027)',
+      text: 'Gesetzlich vorgesehener Zuschuss von 300 € jährlich je kindergeldberechtigtem Kind. Voraussetzung ist ein eigener Jahresbeitrag von mindestens 300 € (25 €/Monat).',
+    },
+    guenstigerpruefungAktiv: {
+      title: 'Günstigerprüfung aktivieren',
+      badge: '§ 10a EStG',
+      text: 'Das Finanzamt prüft automatisch, ob der Sonderausgabenabzug (bis 1.800 € Eigenbeitrag + Zulagen) steuerlich günstiger ist als die Zulage allein. Die Differenz wird dir per Steuererklärung erstattet und reduziert deinen effektiven Netto-Einsatz.',
+    },
+    kostenAv: {
+      title: 'Laufende Depot- & ETF-Kosten (TER)',
+      text: 'Jährliche Produkt-, ETF- und Depotführungsgebühren im Altersvorsorgedepot. Sie werden direkt von der jährlichen Bruttorendite in Anspar- und Auszahlungsphase abgezogen.',
+    },
+    einmalentnahmeProzent: {
+      title: 'Einmalentnahme bei Renteneintritt',
+      badge: 'Max. 30 % gesetzlich',
+      text: 'Optionaler Kapitalanteil (gesetzlich bis höchstens 30 % zulässig), den du dir zum Rentenbeginn auf einen Schlag auszahlen lassen kannst. Der Betrag wird voll nachgelagert besteuert; der Rest wird verrentet.',
+    },
+
+    // D. Privates ETF-Depot
+    vergleichsmodus: {
+      title: 'Vergleichsmodus',
+      text: '„Gleicher Netto-Einsatz“ investiert ins private ETF-Depot exakt das Geld, das dich das AV-Depot nach Steuererstattung effektiv kostet (fairster Liquiditätsvergleich). „Gleicher Beitrag“ investiert denselben Brutto-Eigenbeitrag.',
+    },
+    kostenEtf: {
+      title: 'Laufende Kosten ETF-Depot (TER)',
+      text: 'Jährliche Fonds- und Depotkosten des privaten ETFs (für globale Aktien-ETFs typischerweise ca. 0,10 %–0,25 % p.a.). Mindert die jährliche Nettorendite.',
+    },
+    abgeltungsteuer: {
+      title: 'Abgeltungsteuer inkl. Soli',
+      badge: 'Gesetzlich (§ 32d EStG)',
+      text: 'In Deutschland gesetzlich pauschal auf 25 % Kapitalertragsteuer plus 5,5 % Solidaritätszuschlag = 26,375 % festgelegt (ohne Kirchensteuer). Fällt ausschließlich auf realisierte Gewinne und Ausschüttungen an.',
+    },
+    teilfreistellung: {
+      title: 'ETF-Teilfreistellung',
+      badge: 'Gesetzlich (§ 20 InvStG)',
+      text: 'Bei Aktienfonds/-ETFs mit mindestens 51 % Aktienquote bleiben nach § 20 Abs. 1 InvStG pauschal 30 % aller Erträge und Kursgewinne steuerfrei. Der effektive Steuersatz sinkt dadurch auf 18,4625 %.',
+    },
+    steuerDrag: {
+      title: 'Steuer-Drag (Vorabpauschale)',
+      text: 'Geschätzter jährlicher Renditeabzug durch laufende Besteuerung während der Ansparphase (z. B. Vorabpauschale auf thesaurierende ETFs oder Ausschüttungen über dem Pauschbetrag). Im AV-Depot fällt keine Vorabpauschale an.',
+    },
+    sparerPauschbetrag: {
+      title: 'Sparer-Pauschbetrag im Alter',
+      badge: '§ 20 Abs. 9 EStG',
+      text: 'Jährlicher Freibetrag für Kapitalerträge (gesetzlich 1.000 € für Ledige bzw. 2.000 € für Verheiratete). Trage hier den Anteil ein, der im Alter noch ungenutzt für dieses ETF-Depot zur Verfügung steht.',
+    },
+
+    // E. Rendite & Inflation
+    renditeAnspar: {
+      title: 'Erwartete Rendite Ansparphase',
+      text: 'Angenommene durchschnittliche Jahresrendite vor Kosten und Steuern während der Einzahlungsphase. Breite Welt-Aktien-ETFs lagen historisch langfristig oft im Bereich von ca. 6 %–7 % p.a. nominal.',
+    },
+    renditeAuszahlung: {
+      title: 'Erwartete Rendite Auszahlungsphase',
+      text: 'Erwartete jährliche Bruttorendite während der Renten-Entnahmephase. Oft wird das Portfolio im Alter konservativer ausgerichtet (z. B. 3 % p.a.), um Kursschwankungen bei laufenden Entnahmen abzufedern.',
+    },
+    inflation: {
+      title: 'Jährliche Inflation',
+      text: 'Durchschnittliche jährliche Preissteigerung (EZB-Zielwert: 2,0 % p.a.). Wirkt sich auf die Berechnung aus, sobald du die Darstellung auf „Real (Kaufkraft heute)“ umschaltest.',
+    },
+    kaufkraftModus: {
+      title: 'Darstellung (Nominal vs. Real)',
+      text: '„Nominal“ zeigt die künftigen Euro-Beträge ohne Inflationsabzug. „Real“ bereinigt die Renditen über die Fisher-Gleichung um die Inflation, sodass alle angezeigten Euro-Werte deiner heutigen Kaufkraft entsprechen.',
+    },
+
+    // F. Rentenphase & Steuern im Alter
+    grenzsteuerAlter: {
+      title: 'Grenzsteuersatz im Alter (AV & bAV)',
+      text: 'Persönlicher Einkommensteuersatz im Ruhestand. Da Auszahlungen aus dem AV-Depot und der bAV zu 100 % nachgelagert besteuert werden, ist ein niedrigerer Steuersatz im Alter gegenüber heute ein zentraler Vorteil.',
+    },
+    kvpvAvDepot: {
+      title: 'KV/PV-Beitrag auf AV-Depot',
+      text: 'Mögliche Kranken- und Pflegeversicherungsbeiträge auf Auszahlungen aus dem AV-Depot. Pflichtversicherte Rentner in der KVdR zahlen aktuell 0 %; bei freiwillig gesetzlich Versicherten können Beiträge anfallen.',
+    },
+    gesetzlicheRenteBrutto: {
+      title: 'Gesetzliche Rente (brutto/Monat)',
+      text: 'Erwartete monatliche Bruttorente aus der Deutschen Rentenversicherung. Fließt nachrichtlich in die Übersicht deines gesamten zu versteuernden Alterseinkommens ein.',
+    },
+    besteuerungsanteilRente: {
+      title: 'Besteuerungsanteil ges. Rente',
+      badge: '§ 22 EStG',
+      text: 'Steuerpflichtiger Prozentsatz deiner gesetzlichen Rente je nach Renteneintrittsjahr. Nach dem Wachstumschancengesetz steigt er jährlich um 0,5 Prozentpunkte und beträgt ab dem Rentenjahrgang 2058 genau 100 %.',
+    },
+    kvpvRente: {
+      title: 'KV/PV-Beitrag auf ges. Rente',
+      text: 'Dein Rentneranteil zur gesetzlichen Krankenversicherung (halber allgemeiner Satz + halber Zusatzbeitrag) plus voller Pflegeversicherungsbeitrag — zusammen typischerweise rund 11,5 % bis 12,5 %.',
+    },
+    bavEigenbeitrag: {
+      title: 'bAV-Eigenbeitrag pro Monat',
+      text: 'Dein eigener monatlicher Beitrag in eine betriebliche Altersvorsorge (z. B. per Entgeltumwandlung). Wird nachrichtlich zur Abschätzung deiner Gesamtrente herangezogen.',
+    },
+    bavAgZuschuss: {
+      title: 'bAV-Arbeitgeberzuschuss pro Monat',
+      text: 'Monatlicher Zuschuss deines Arbeitgebers zur betrieblichen Altersvorsorge (bei Entgeltumwandlung gesetzlich mind. 15 %, soweit Sozialversicherungsbeiträge eingespart werden).',
+    },
+    bavRenditeAnspar: {
+      title: 'bAV-Rendite Ansparphase',
+      text: 'Erwartete durchschnittliche Nettorendite deines bAV-Vertrags während der Ansparphase bis zum Renteneintritt.',
+    },
+    bavRenditeAuszahlung: {
+      title: 'bAV-Rendite Auszahlungsphase',
+      text: 'Erwartete Verzinsung des bAV-Deckungskapitals während der Rentenbezugsphase bis zum Endalter.',
+    },
+  });
 
   function initApp() {
     const form = document.getElementById('calculator-form');
@@ -575,8 +744,17 @@
     let breakdownChart = null;
     let toastTimer = null;
 
+    // Prüfen, ob gesetzliche Werte per URL/Speicher gezielt abweichen (dann entsperrt starten)
+    let statutoryLocked = !STATUTORY_KEYS.some((key) => state[key] !== DEFAULTS[key]);
+
     // Theme initialisieren
     initTheme();
+
+    // Gesetzliche Sperre initialisieren
+    applyStatutoryLock(statutoryLocked, false);
+
+    // Info-Popovers initialisieren
+    initInfoPopovers();
 
     // Formular-Werte initial setzen & Slider-Füllung aktualisieren
     syncStateToForm(state);
@@ -584,7 +762,7 @@
     // Event-Listener für alle Formular-Eingaben
     form.addEventListener('input', (event) => {
       const target = event.target;
-      if (!target || !target.name && !target.dataset.sync) return;
+      if (!target || (!target.name && !target.dataset.sync)) return;
 
       if (target.type === 'range' && target.dataset.sync) {
         const numInput = document.getElementById(target.dataset.sync);
@@ -623,6 +801,24 @@
         render(calculateScenario(state));
       });
     });
+
+    // Gesetzliche Werte sperren / entsperren
+    const toggleStatutoryBtn = document.getElementById('btn-toggle-statutory');
+    if (toggleStatutoryBtn) {
+      toggleStatutoryBtn.addEventListener('click', () => {
+        statutoryLocked = !statutoryLocked;
+        if (statutoryLocked) {
+          // Beim erneuten Sperren gesetzliche Standardwerte wiederherstellen
+          STATUTORY_KEYS.forEach((key) => {
+            state[key] = DEFAULTS[key];
+          });
+          syncStateToForm(state);
+          persistState(state);
+          render(calculateScenario(state));
+        }
+        applyStatutoryLock(statutoryLocked, true);
+      });
+    }
 
     // Alle Akkordeons öffnen/schließen
     const toggleAccordionsBtn = document.getElementById('btn-toggle-accordions');
@@ -675,6 +871,8 @@
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
         state = { ...DEFAULTS };
+        statutoryLocked = true;
+        applyStatutoryLock(true, false);
         try {
           window.localStorage.removeItem(STORAGE_KEY);
         } catch (_) {
@@ -715,6 +913,160 @@
     });
 
     /* ---------- Interne Hilfsfunktionen ---------- */
+
+    function applyStatutoryLock(locked, notify) {
+      form.querySelectorAll('[data-statutory="true"]').forEach((fieldEl) => {
+        fieldEl.classList.toggle('is-locked', locked);
+        fieldEl.querySelectorAll('input[type="number"], input[type="range"]').forEach((inputEl) => {
+          inputEl.disabled = locked;
+        });
+      });
+
+      const btn = document.getElementById('btn-toggle-statutory');
+      if (btn) {
+        btn.textContent = locked ? 'Gesetzliche entsperren' : 'Gesetzliche sperren';
+        btn.title = locked
+          ? 'Gesetzlich festgelegte Werte für Was-wäre-wenn-Szenarien entsperren'
+          : 'Gesetzlich festgelegte Werte wieder auf deutsche Standardwerte sperren';
+      }
+
+      if (notify) {
+        showToast(
+          locked
+            ? 'Gesetzliche Werte wiederhergestellt & gesperrt'
+            : 'Gesetzliche Werte für Was-wäre-wenn-Simulation entsperrt'
+        );
+      }
+    }
+
+    function initInfoPopovers() {
+      const popover = document.getElementById('info-popover');
+      const titleEl = document.getElementById('info-popover-title');
+      const badgeEl = document.getElementById('info-popover-badge');
+      const bodyEl = document.getElementById('info-popover-body');
+      if (!popover || !titleEl || !badgeEl || !bodyEl) return;
+
+      let activeBtn = null;
+      let pinned = false;
+      let hideTimer = null;
+
+      function positionPopover(btn) {
+        const rect = btn.getBoundingClientRect();
+        const popW = popover.offsetWidth || 300;
+        const popH = popover.offsetHeight || 110;
+        const margin = 12;
+
+        // Bevorzugt rechts neben dem Info-Button, sonst darunter/darüber
+        let left = rect.right + 10;
+        let top = rect.top - 8;
+
+        if (left + popW > window.innerWidth - margin) {
+          left = clamp(rect.left + rect.width / 2 - popW / 2, margin, window.innerWidth - popW - margin);
+          top = rect.bottom + 8;
+        }
+        if (top + popH > window.innerHeight - margin) {
+          top = Math.max(margin, rect.top - popH - 8);
+        }
+        top = clamp(top, margin, Math.max(margin, window.innerHeight - popH - margin));
+
+        popover.style.left = `${Math.round(left)}px`;
+        popover.style.top = `${Math.round(top)}px`;
+      }
+
+      function openPopover(btn, shouldPin) {
+        const key = btn.dataset.info;
+        const info = FIELD_INFO[key];
+        if (!info) return;
+
+        clearTimeout(hideTimer);
+        if (activeBtn && activeBtn !== btn) {
+          activeBtn.setAttribute('aria-expanded', 'false');
+        }
+
+        activeBtn = btn;
+        pinned = Boolean(shouldPin);
+        activeBtn.setAttribute('aria-expanded', 'true');
+
+        titleEl.textContent = info.title;
+        bodyEl.textContent = info.text;
+        if (info.badge) {
+          badgeEl.textContent = info.badge;
+          badgeEl.hidden = false;
+        } else {
+          badgeEl.hidden = true;
+        }
+
+        popover.hidden = false;
+        positionPopover(btn);
+      }
+
+      function closePopover() {
+        clearTimeout(hideTimer);
+        if (activeBtn) {
+          activeBtn.setAttribute('aria-expanded', 'false');
+          activeBtn = null;
+        }
+        pinned = false;
+        popover.hidden = true;
+      }
+
+      function scheduleClose() {
+        if (pinned) return;
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(closePopover, 160);
+      }
+
+      form.querySelectorAll('.info-btn').forEach((btn) => {
+        btn.setAttribute('aria-expanded', 'false');
+
+        btn.addEventListener('mouseenter', () => {
+          if (!pinned) openPopover(btn, false);
+        });
+        btn.addEventListener('mouseleave', scheduleClose);
+        btn.addEventListener('focus', () => {
+          if (!pinned) openPopover(btn, false);
+        });
+        btn.addEventListener('blur', scheduleClose);
+
+        btn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (activeBtn === btn && pinned) {
+            closePopover();
+          } else {
+            openPopover(btn, true);
+          }
+        });
+      });
+
+      popover.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+      popover.addEventListener('mouseleave', scheduleClose);
+
+      document.addEventListener('click', (event) => {
+        if (!activeBtn) return;
+        if (!popover.contains(event.target) && !activeBtn.contains(event.target)) {
+          closePopover();
+        }
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && activeBtn) {
+          const btnToRefocus = activeBtn;
+          closePopover();
+          btnToRefocus.focus();
+        }
+      });
+
+      const sidebar = document.querySelector('.sidebar');
+      if (sidebar) {
+        sidebar.addEventListener('scroll', () => {
+          if (activeBtn) positionPopover(activeBtn);
+        }, { passive: true });
+      }
+      window.addEventListener('resize', () => {
+        if (activeBtn) positionPopover(activeBtn);
+      });
+    }
 
     function initTheme() {
       let saved = null;

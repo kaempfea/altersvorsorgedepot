@@ -79,7 +79,10 @@
           <h2 class="sidebar-title">Stellschrauben</h2>
           <p class="sidebar-meta" id="sidebar-horizon-meta">Ansparphase: 36 J. · Entnahme: 18 J.</p>
         </div>
-        <button type="button" id="btn-toggle-accordions" class="text-btn">Alle öffnen</button>
+        <div class="sidebar-toolbar-actions">
+          <button type="button" id="btn-toggle-statutory" class="text-btn text-btn-muted" title="Gesetzlich festgelegte Werte für Was-wäre-wenn-Szenarien entsperren">Gesetzliche entsperren</button>
+          <button type="button" id="btn-toggle-accordions" class="text-btn">Alle öffnen</button>
+        </div>
       </div>
 
       <form id="calculator-form" class="accordion-list" novalidate>
@@ -95,7 +98,10 @@
           <div class="accordion-body">
             <div class="field">
               <div class="field-top">
-                <label for="aktuellesAlter">Aktuelles Alter</label>
+                <div class="label-with-info">
+                  <label for="aktuellesAlter">Aktuelles Alter</label>
+                  <button type="button" class="info-btn" data-info="aktuellesAlter" aria-label="Erklärung: Aktuelles Alter">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="aktuellesAlter" name="aktuellesAlter" min="18" max="65" step="1" value="31">
                   <span class="unit">J.</span>
@@ -106,7 +112,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="rentenAlter">Renteneintrittsalter</label>
+                <div class="label-with-info">
+                  <label for="rentenAlter">Renteneintrittsalter</label>
+                  <button type="button" class="info-btn" data-info="rentenAlter" aria-label="Erklärung: Renteneintrittsalter">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="rentenAlter" name="rentenAlter" min="19" max="75" step="1" value="67">
                   <span class="unit">J.</span>
@@ -117,7 +126,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="endAlter">Endalter / Entnahmehorizont</label>
+                <div class="label-with-info">
+                  <label for="endAlter">Endalter / Entnahmehorizont</label>
+                  <button type="button" class="info-btn" data-info="endAlter" aria-label="Erklärung: Endalter / Entnahmehorizont">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="endAlter" name="endAlter" min="20" max="105" step="1" value="85">
                   <span class="unit">J.</span>
@@ -128,7 +140,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="anzahlKinder">Anzahl Kinder (zulagenberechtigt)</label>
+                <div class="label-with-info">
+                  <label for="anzahlKinder">Anzahl Kinder (zulagenberechtigt)</label>
+                  <button type="button" class="info-btn" data-info="anzahlKinder" aria-label="Erklärung: Anzahl Kinder">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="anzahlKinder" name="anzahlKinder" min="0" max="10" step="1" value="0">
                   <span class="unit">Stk.</span>
@@ -151,7 +166,10 @@
           <div class="accordion-body">
             <div class="field">
               <div class="field-top">
-                <label for="bruttoGehalt">Bruttojahresgehalt</label>
+                <div class="label-with-info">
+                  <label for="bruttoGehalt">Bruttojahresgehalt</label>
+                  <button type="button" class="info-btn" data-info="bruttoGehalt" aria-label="Erklärung: Bruttojahresgehalt">i</button>
+                </div>
                 <div class="number-wrap wide">
                   <input type="number" id="bruttoGehalt" name="bruttoGehalt" min="0" max="300000" step="1000" value="100000">
                   <span class="unit">€</span>
@@ -162,7 +180,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="grenzsteuerHeute">Persönlicher Grenzsteuersatz heute</label>
+                <div class="label-with-info">
+                  <label for="grenzsteuerHeute">Persönlicher Grenzsteuersatz heute</label>
+                  <button type="button" class="info-btn" data-info="grenzsteuerHeute" aria-label="Erklärung: Persönlicher Grenzsteuersatz heute">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="grenzsteuerHeute" name="grenzsteuerHeute" min="0" max="45" step="0.5" value="42">
                   <span class="unit">%</span>
@@ -173,7 +194,10 @@
 
             <div class="field-row-2">
               <div class="field">
-                <label for="kirchensteuerHeute">Kirchensteuer heute</label>
+                <div class="label-with-info">
+                  <label for="kirchensteuerHeute">Kirchensteuer heute</label>
+                  <button type="button" class="info-btn" data-info="kirchensteuerHeute" aria-label="Erklärung: Kirchensteuer heute">i</button>
+                </div>
                 <select id="kirchensteuerHeute" name="kirchensteuerHeute">
                   <option value="0" selected>0 % (keine)</option>
                   <option value="8">8 % (BY / BW)</option>
@@ -182,7 +206,10 @@
               </div>
 
               <div class="field">
-                <label for="soliHeute">Solidaritätszuschlag</label>
+                <div class="label-with-info">
+                  <label for="soliHeute">Solidaritätszuschlag</label>
+                  <button type="button" class="info-btn" data-info="soliHeute" aria-label="Erklärung: Solidaritätszuschlag">i</button>
+                </div>
                 <select id="soliHeute" name="soliHeute">
                   <option value="0" selected>0 % (unter Freigrenze)</option>
                   <option value="5.5">5,5 % (aktiv)</option>
@@ -204,7 +231,10 @@
           <div class="accordion-body">
             <div class="field">
               <div class="field-top">
-                <label for="eigenbeitragMonat">Monatlicher Eigenbeitrag</label>
+                <div class="label-with-info">
+                  <label for="eigenbeitragMonat">Monatlicher Eigenbeitrag</label>
+                  <button type="button" class="info-btn" data-info="eigenbeitragMonat" aria-label="Erklärung: Monatlicher Eigenbeitrag">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="eigenbeitragMonat" name="eigenbeitragMonat" min="0" max="1000" step="10" value="150">
                   <span class="unit">€</span>
@@ -214,43 +244,58 @@
               <p class="field-hint">Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr)</p>
             </div>
 
-            <div class="field">
+            <div class="field field-statutory is-locked" data-statutory="true">
               <div class="field-top">
-                <label for="zulageStufe1">Zulage Stufe 1 (bis 360 €/Jahr)</label>
+                <div class="label-with-info">
+                  <label for="zulageStufe1">Zulage Stufe 1 (bis 360 €/J.)</label>
+                  <span class="statutory-badge">Gesetzlich</span>
+                  <button type="button" class="info-btn" data-info="zulageStufe1" aria-label="Erklärung: Zulage Stufe 1">i</button>
+                </div>
                 <div class="number-wrap">
-                  <input type="number" id="zulageStufe1" name="zulageStufe1" min="0" max="100" step="1" value="50">
+                  <input type="number" id="zulageStufe1" name="zulageStufe1" min="0" max="100" step="1" value="50" disabled>
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="zulageStufe1_range" data-sync="zulageStufe1" min="0" max="100" step="1" value="50" aria-label="Zulage Stufe 1 Slider">
+              <input type="range" id="zulageStufe1_range" data-sync="zulageStufe1" min="0" max="100" step="1" value="50" aria-label="Zulage Stufe 1 Slider" disabled>
             </div>
 
-            <div class="field">
+            <div class="field field-statutory is-locked" data-statutory="true">
               <div class="field-top">
-                <label for="zulageStufe2">Zulage Stufe 2 (360,01–1.800 €/J.)</label>
+                <div class="label-with-info">
+                  <label for="zulageStufe2">Zulage Stufe 2 (360–1.800 €)</label>
+                  <span class="statutory-badge">Gesetzlich</span>
+                  <button type="button" class="info-btn" data-info="zulageStufe2" aria-label="Erklärung: Zulage Stufe 2">i</button>
+                </div>
                 <div class="number-wrap">
-                  <input type="number" id="zulageStufe2" name="zulageStufe2" min="0" max="100" step="1" value="25">
+                  <input type="number" id="zulageStufe2" name="zulageStufe2" min="0" max="100" step="1" value="25" disabled>
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="zulageStufe2_range" data-sync="zulageStufe2" min="0" max="100" step="1" value="25" aria-label="Zulage Stufe 2 Slider">
+              <input type="range" id="zulageStufe2_range" data-sync="zulageStufe2" min="0" max="100" step="1" value="25" aria-label="Zulage Stufe 2 Slider" disabled>
             </div>
 
-            <div class="field">
+            <div class="field field-statutory is-locked" data-statutory="true">
               <div class="field-top">
-                <label for="kinderzulageProKind">Kinderzulage pro Kind/Jahr</label>
+                <div class="label-with-info">
+                  <label for="kinderzulageProKind">Kinderzulage / Kind &amp; J.</label>
+                  <span class="statutory-badge">Gesetzlich</span>
+                  <button type="button" class="info-btn" data-info="kinderzulageProKind" aria-label="Erklärung: Kinderzulage pro Kind und Jahr">i</button>
+                </div>
                 <div class="number-wrap">
-                  <input type="number" id="kinderzulageProKind" name="kinderzulageProKind" min="0" max="600" step="10" value="300">
+                  <input type="number" id="kinderzulageProKind" name="kinderzulageProKind" min="0" max="600" step="10" value="300" disabled>
                   <span class="unit">€</span>
                 </div>
               </div>
-              <input type="range" id="kinderzulageProKind_range" data-sync="kinderzulageProKind" min="0" max="600" step="10" value="300" aria-label="Kinderzulage Slider">
+              <input type="range" id="kinderzulageProKind_range" data-sync="kinderzulageProKind" min="0" max="600" step="10" value="300" aria-label="Kinderzulage Slider" disabled>
               <p class="field-hint">Wird ab ≥ 300 € Eigenbeitrag pro Jahr gewährt.</p>
             </div>
 
             <div class="field field-toggle">
               <div class="toggle-copy">
-                <label for="guenstigerpruefungAktiv">Günstigerprüfung aktivieren</label>
+                <div class="label-with-info">
+                  <label for="guenstigerpruefungAktiv">Günstigerprüfung aktivieren</label>
+                  <button type="button" class="info-btn" data-info="guenstigerpruefungAktiv" aria-label="Erklärung: Günstigerprüfung">i</button>
+                </div>
                 <span class="field-hint">Zusätzliche Steuererstattung über Sonderausgabenabzug</span>
               </div>
               <label class="switch">
@@ -261,7 +306,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="kostenAv">Laufende Depot- &amp; ETF-Kosten (TER)</label>
+                <div class="label-with-info">
+                  <label for="kostenAv">Depot- &amp; ETF-Kosten (TER)</label>
+                  <button type="button" class="info-btn" data-info="kostenAv" aria-label="Erklärung: Laufende Kosten AV-Depot">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="kostenAv" name="kostenAv" min="0" max="2.5" step="0.05" value="0.00">
                   <span class="unit">%</span>
@@ -272,7 +320,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="einmalentnahmeProzent">Einmalentnahme bei Renteneintritt</label>
+                <div class="label-with-info">
+                  <label for="einmalentnahmeProzent">Einmalentnahme bei Renteneintritt</label>
+                  <button type="button" class="info-btn" data-info="einmalentnahmeProzent" aria-label="Erklärung: Einmalentnahme bei Renteneintritt">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="einmalentnahmeProzent" name="einmalentnahmeProzent" min="0" max="30" step="1" value="0">
                   <span class="unit">%</span>
@@ -294,7 +345,10 @@
           </summary>
           <div class="accordion-body">
             <div class="field">
-              <label class="field-label-block">Vergleichsmodus</label>
+              <div class="label-with-info">
+                <span class="field-label-block">Vergleichsmodus</span>
+                <button type="button" class="info-btn" data-info="vergleichsmodus" aria-label="Erklärung: Vergleichsmodus">i</button>
+              </div>
               <div class="segmented" role="radiogroup" aria-label="Vergleichsmodus">
                 <input type="radio" id="modus-netto" name="vergleichsmodus" value="netto" checked>
                 <label for="modus-netto">Gleicher Netto-Einsatz</label>
@@ -305,7 +359,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="kostenEtf">Laufende Kosten (TER)</label>
+                <div class="label-with-info">
+                  <label for="kostenEtf">Laufende Kosten (TER)</label>
+                  <button type="button" class="info-btn" data-info="kostenEtf" aria-label="Erklärung: Laufende ETF-Kosten">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="kostenEtf" name="kostenEtf" min="0" max="2.5" step="0.05" value="0.00">
                   <span class="unit">%</span>
@@ -314,31 +371,42 @@
               <input type="range" id="kostenEtf_range" data-sync="kostenEtf" min="0" max="2.5" step="0.05" value="0.00" aria-label="ETF Kosten Slider">
             </div>
 
-            <div class="field">
+            <div class="field field-statutory is-locked" data-statutory="true">
               <div class="field-top">
-                <label for="abgeltungsteuer">Abgeltungsteuer inkl. Soli</label>
+                <div class="label-with-info">
+                  <label for="abgeltungsteuer">Abgeltungsteuer inkl. Soli</label>
+                  <span class="statutory-badge">Gesetzlich</span>
+                  <button type="button" class="info-btn" data-info="abgeltungsteuer" aria-label="Erklärung: Abgeltungsteuer inkl. Soli">i</button>
+                </div>
                 <div class="number-wrap">
-                  <input type="number" id="abgeltungsteuer" name="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375">
+                  <input type="number" id="abgeltungsteuer" name="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" disabled>
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="abgeltungsteuer_range" data-sync="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" aria-label="Abgeltungsteuer Slider">
+              <input type="range" id="abgeltungsteuer_range" data-sync="abgeltungsteuer" min="0" max="35" step="0.125" value="26.375" aria-label="Abgeltungsteuer Slider" disabled>
+            </div>
+
+            <div class="field field-statutory is-locked" data-statutory="true">
+              <div class="field-top">
+                <div class="label-with-info">
+                  <label for="teilfreistellung">ETF-Teilfreistellung</label>
+                  <span class="statutory-badge">Gesetzlich</span>
+                  <button type="button" class="info-btn" data-info="teilfreistellung" aria-label="Erklärung: ETF-Teilfreistellung">i</button>
+                </div>
+                <div class="number-wrap">
+                  <input type="number" id="teilfreistellung" name="teilfreistellung" min="0" max="100" step="5" value="30" disabled>
+                  <span class="unit">%</span>
+                </div>
+              </div>
+              <input type="range" id="teilfreistellung_range" data-sync="teilfreistellung" min="0" max="100" step="5" value="30" aria-label="ETF Teilfreistellung Slider" disabled>
             </div>
 
             <div class="field">
               <div class="field-top">
-                <label for="teilfreistellung">ETF-Teilfreistellung</label>
-                <div class="number-wrap">
-                  <input type="number" id="teilfreistellung" name="teilfreistellung" min="0" max="100" step="5" value="30">
-                  <span class="unit">%</span>
+                <div class="label-with-info">
+                  <label for="steuerDrag">Steuer-Drag (Vorabpauschale)</label>
+                  <button type="button" class="info-btn" data-info="steuerDrag" aria-label="Erklärung: Steuer-Drag Vorabpauschale">i</button>
                 </div>
-              </div>
-              <input type="range" id="teilfreistellung_range" data-sync="teilfreistellung" min="0" max="100" step="5" value="30" aria-label="ETF Teilfreistellung Slider">
-            </div>
-
-            <div class="field">
-              <div class="field-top">
-                <label for="steuerDrag">Steuer-Drag (Vorabpauschale)</label>
                 <div class="number-wrap">
                   <input type="number" id="steuerDrag" name="steuerDrag" min="0" max="1.5" step="0.05" value="0.00">
                   <span class="unit">%</span>
@@ -349,7 +417,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="sparerPauschbetrag">Sparer-Pauschbetrag im Alter</label>
+                <div class="label-with-info">
+                  <label for="sparerPauschbetrag">Sparer-Pauschbetrag im Alter</label>
+                  <button type="button" class="info-btn" data-info="sparerPauschbetrag" aria-label="Erklärung: Sparer-Pauschbetrag im Alter">i</button>
+                </div>
                 <div class="number-wrap wide">
                   <input type="number" id="sparerPauschbetrag" name="sparerPauschbetrag" min="0" max="2000" step="50" value="0">
                   <span class="unit">€/J.</span>
@@ -372,7 +443,10 @@
           <div class="accordion-body">
             <div class="field">
               <div class="field-top">
-                <label for="renditeAnspar">Erwartete Rendite Ansparphase</label>
+                <div class="label-with-info">
+                  <label for="renditeAnspar">Erwartete Rendite Ansparphase</label>
+                  <button type="button" class="info-btn" data-info="renditeAnspar" aria-label="Erklärung: Erwartete Rendite Ansparphase">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="renditeAnspar" name="renditeAnspar" min="0" max="12" step="0.1" value="6.0">
                   <span class="unit">%</span>
@@ -383,7 +457,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="renditeAuszahlung">Erwartete Rendite Auszahlungsphase</label>
+                <div class="label-with-info">
+                  <label for="renditeAuszahlung">Erwartete Rendite Auszahlungsphase</label>
+                  <button type="button" class="info-btn" data-info="renditeAuszahlung" aria-label="Erklärung: Erwartete Rendite Auszahlungsphase">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="renditeAuszahlung" name="renditeAuszahlung" min="0" max="10" step="0.1" value="3.0">
                   <span class="unit">%</span>
@@ -394,7 +471,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="inflation">Jährliche Inflation</label>
+                <div class="label-with-info">
+                  <label for="inflation">Jährliche Inflation</label>
+                  <button type="button" class="info-btn" data-info="inflation" aria-label="Erklärung: Jährliche Inflation">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="inflation" name="inflation" min="0" max="6" step="0.1" value="0.0">
                   <span class="unit">%</span>
@@ -404,7 +484,10 @@
             </div>
 
             <div class="field">
-              <label class="field-label-block">Darstellung</label>
+              <div class="label-with-info">
+                <span class="field-label-block">Darstellung</span>
+                <button type="button" class="info-btn" data-info="kaufkraftModus" aria-label="Erklärung: Darstellung Nominal vs. Real">i</button>
+              </div>
               <div class="segmented" role="radiogroup" aria-label="Kaufkraft-Darstellung">
                 <input type="radio" id="kaufkraft-nominal" name="kaufkraftModus" value="nominal" checked>
                 <label for="kaufkraft-nominal">Nominal</label>
@@ -427,7 +510,10 @@
           <div class="accordion-body">
             <div class="field">
               <div class="field-top">
-                <label for="grenzsteuerAlter">Grenzsteuersatz im Alter (AV &amp; bAV)</label>
+                <div class="label-with-info">
+                  <label for="grenzsteuerAlter">Grenzsteuersatz im Alter (AV &amp; bAV)</label>
+                  <button type="button" class="info-btn" data-info="grenzsteuerAlter" aria-label="Erklärung: Grenzsteuersatz im Alter">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="grenzsteuerAlter" name="grenzsteuerAlter" min="0" max="45" step="0.5" value="30">
                   <span class="unit">%</span>
@@ -438,7 +524,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="kvpvAvDepot">KV/PV-Beitrag auf AV-Depot</label>
+                <div class="label-with-info">
+                  <label for="kvpvAvDepot">KV/PV-Beitrag auf AV-Depot</label>
+                  <button type="button" class="info-btn" data-info="kvpvAvDepot" aria-label="Erklärung: KV/PV-Beitrag auf AV-Depot">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="kvpvAvDepot" name="kvpvAvDepot" min="0" max="25" step="0.1" value="0">
                   <span class="unit">%</span>
@@ -451,7 +540,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="gesetzlicheRenteBrutto">Gesetzliche Rente (brutto/Monat)</label>
+                <div class="label-with-info">
+                  <label for="gesetzlicheRenteBrutto">Gesetzliche Rente (brutto/Monat)</label>
+                  <button type="button" class="info-btn" data-info="gesetzlicheRenteBrutto" aria-label="Erklärung: Gesetzliche Rente brutto">i</button>
+                </div>
                 <div class="number-wrap wide">
                   <input type="number" id="gesetzlicheRenteBrutto" name="gesetzlicheRenteBrutto" min="0" max="5000" step="50" value="2400">
                   <span class="unit">€</span>
@@ -462,7 +554,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="besteuerungsanteilRente">Besteuerungsanteil ges. Rente</label>
+                <div class="label-with-info">
+                  <label for="besteuerungsanteilRente">Besteuerungsanteil ges. Rente</label>
+                  <button type="button" class="info-btn" data-info="besteuerungsanteilRente" aria-label="Erklärung: Besteuerungsanteil gesetzliche Rente">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="besteuerungsanteilRente" name="besteuerungsanteilRente" min="50" max="100" step="1" value="100">
                   <span class="unit">%</span>
@@ -473,7 +568,10 @@
 
             <div class="field">
               <div class="field-top">
-                <label for="kvpvRente">KV/PV-Beitrag auf ges. Rente</label>
+                <div class="label-with-info">
+                  <label for="kvpvRente">KV/PV-Beitrag auf ges. Rente</label>
+                  <button type="button" class="info-btn" data-info="kvpvRente" aria-label="Erklärung: KV/PV-Beitrag auf gesetzliche Rente">i</button>
+                </div>
                 <div class="number-wrap">
                   <input type="number" id="kvpvRente" name="kvpvRente" min="0" max="25" step="0.1" value="11.5">
                   <span class="unit">%</span>
@@ -486,14 +584,20 @@
 
             <div class="field-row-2">
               <div class="field">
-                <label for="bavEigenbeitrag">bAV-Eigenbeitrag / M.</label>
+                <div class="label-with-info">
+                  <label for="bavEigenbeitrag">bAV-Eigenbeitrag / M.</label>
+                  <button type="button" class="info-btn" data-info="bavEigenbeitrag" aria-label="Erklärung: bAV-Eigenbeitrag">i</button>
+                </div>
                 <div class="number-wrap full">
                   <input type="number" id="bavEigenbeitrag" name="bavEigenbeitrag" min="0" max="500" step="5" value="30">
                   <span class="unit">€</span>
                 </div>
               </div>
               <div class="field">
-                <label for="bavAgZuschuss">bAV-AG-Zuschuss / M.</label>
+                <div class="label-with-info">
+                  <label for="bavAgZuschuss">bAV-AG-Zuschuss / M.</label>
+                  <button type="button" class="info-btn" data-info="bavAgZuschuss" aria-label="Erklärung: bAV-Arbeitgeberzuschuss">i</button>
+                </div>
                 <div class="number-wrap full">
                   <input type="number" id="bavAgZuschuss" name="bavAgZuschuss" min="0" max="500" step="5" value="30">
                   <span class="unit">€</span>
@@ -503,14 +607,20 @@
 
             <div class="field-row-2">
               <div class="field">
-                <label for="bavRenditeAnspar">bAV-Rendite Anspar</label>
+                <div class="label-with-info">
+                  <label for="bavRenditeAnspar">bAV-Rendite Anspar</label>
+                  <button type="button" class="info-btn" data-info="bavRenditeAnspar" aria-label="Erklärung: bAV-Rendite Ansparphase">i</button>
+                </div>
                 <div class="number-wrap full">
                   <input type="number" id="bavRenditeAnspar" name="bavRenditeAnspar" min="0" max="10" step="0.1" value="5.0">
                   <span class="unit">%</span>
                 </div>
               </div>
               <div class="field">
-                <label for="bavRenditeAuszahlung">bAV-Rendite Auszahl.</label>
+                <div class="label-with-info">
+                  <label for="bavRenditeAuszahlung">bAV-Rendite Auszahl.</label>
+                  <button type="button" class="info-btn" data-info="bavRenditeAuszahlung" aria-label="Erklärung: bAV-Rendite Auszahlungsphase">i</button>
+                </div>
                 <div class="number-wrap full">
                   <input type="number" id="bavRenditeAuszahlung" name="bavRenditeAuszahlung" min="0" max="8" step="0.1" value="2.0">
                   <span class="unit">%</span>
@@ -709,6 +819,14 @@
       </aside>
     </section>
   </main>
+
+  <div id="info-popover" class="info-popover" role="tooltip" hidden>
+    <div class="info-popover-header">
+      <strong id="info-popover-title"></strong>
+      <span id="info-popover-badge" class="info-popover-badge" hidden></span>
+    </div>
+    <p id="info-popover-body"></p>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
