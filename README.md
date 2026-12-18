@@ -43,7 +43,7 @@ Eine moderne, statische Webanwendung zum direkten Vergleich des geplanten deutsc
    $$r_{\text{real}} = \frac{1 + r_{\text{nom}}}{1 + i_{\text{Inflation}}} - 1$$
 3. **Besteuerung im Alter**:
    - **AV-Depot**: Nachgelagerte Besteuerung von 100 % der Einmalentnahme und der laufenden Auszahlungen mit `Grenzsteuersatz im Alter + KV/PV auf AV-Depot`.
-   - **Privates ETF-Depot**: Besteuerung des Wertzuwachses nach Abzug von Teilfreistellung und jährlichem Sparer-Pauschbetrag über die Entnahmejahre mit der Abgeltungsteuer.
+   - **Privates ETF-Depot (FIFO & Steuerstundung):** Schrittweise monatliche Entnahmesimulation nach dem deutschen FIFO-Prinzip (§ 20 Abs. 4 Satz 7 EStG): Älteste ETF-Tranchen werden zuerst verkauft, nicht verkaufte Anteile bleiben steuerstundend investiert, und auch neue Gewinne während der Entnahmephase werden nach Teilfreistellung und jährlichem Sparer-Pauschbetrag mit der Abgeltungsteuer versteuert. Das angezeigte Netto-Endkapital entspricht dem Barwert dieser konstanten monatlichen Netto-Entnahmen.
 4. **Standard-Benchmark (`31 → 67 → 85`, `150 €/M.`, `6 % p.a.`)**:
    - AV-Depot: `150 €` Eigenbeitrag + `45 €` Zulage/Monat → **~208.151 € netto** bei Renteneintritt.
    - Privates ETF-Depot (`113,10 €/M.` gleicher Netto-Einsatz nach `442,80 €` Steuererstattung/Jahr) → **~149.647 € netto** bei Renteneintritt.

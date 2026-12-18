@@ -632,6 +632,224 @@
   }
 
   /**
+   * Barwert (Present Value) einer konstanten nachschüssigen monatlichen Entnahmerate
+   * über `months` Monate bei jährlicher Rendite `annualRate` (Inverse zu `annuityMonthly`).
+   */
+  function presentValueMonthly(monthlyPmt, annualRate, months) {
+    if (months <= 0 || monthlyPmt <= 0) return 0;
+    const i = annualRate / 12;
+    if (Math.abs(i) < 1e-12) {
+      return monthlyPmt * months;
+    }
+    const factor = Math.pow(1 + i, months);
+    const denom = i * factor;
+    if (Math.abs(denom) < 1e-15) {
+      return monthlyPmt * months;
+    }
+    const result = monthlyPmt * ((factor - 1) / denom);
+    return Number.isFinite(result) ? Math.max(0, result) : 0;
+  }
+
+  /**
+   * Simuliert die ETF-Anspar- und Entnahmephase monatsgenau nach dem deutschen FIFO-Prinzip
+   * (§ 20 Abs. 4 Satz 7 EStG + § 20 InvStG):
+   *  - Älteste Anteilstranchen werden zuerst verkauft (höherer Gewinnanteil zu Rentenbeginn).
+   *  - Nicht verkaufte Anteile bleiben voll investiert (Steuerstundungseffekt).
+   *  - Auch während der Entnahmephase entstehende Gewinne werden beim Verkauf versteuert.
+   *  - Der Sparer-Pauschbetrag wird exakt jahrweise (ohne Rücktrag ungenutzter Reste) angerechnet.
+   * Ermittelt per Bisektion die konstante monatliche Netto-Zusatzrente bis Kapital = 0 €.
+   */
+  function simulateEtfFifoWithdrawal({
+    sparrateMonat = 0,
+    rAnspar = 0,
+    ansparMonate = 0,
+    rAuszahlung = 0,
+    entnahmeMonate = 0,
+    teilfreistellungPct = 30,
+    abgeltungsteuerPct = 26.375,
+    sparerPauschbetragJahr = 1000,
+  } = {}) {
+    const entnahmeJahre = Math.max(0, Math.round(entnahmeMonate / 12));
+    if (sparrateMonat <= 0 || ansparMonate <= 0 || entnahmeMonate <= 0) {
+      return {
+        bruttoEndkapital: 0,
+        monatsrenteNetto: 0,
+        nettoBarwert: 0,
+        steuerBarwert: 0,
+        steuerGesamtEntnahme: 0,
+        freibetragGenutztGesamt: 0,
+        yearlyBrutto: new Array(entnahmeJahre).fill(0),
+        yearlyNetto: new Array(entnahmeJahre).fill(0),
+      };
+    }
+
+    const gAnspar = Math.max(1e-6, 1 + rAnspar / 12);
+    const gAuszahlung = Math.max(1e-6, 1 + rAuszahlung / 12);
+    const tfsFactor = clamp(1 - teilfreistellungPct / 100, 0, 1);
+    const abgRate = clamp(abgeltungsteuerPct / 100, 0, 0.99);
+    const pauschbetrag = Math.max(0, sparerPauschbetragJahr || 0);
+
+    // Monatliche ETF-Tranchen (nachschüssig, ältester Kauf zuerst -> Index 0)
+    const baseLots = new Array(ansparMonate);
+    let price = 1;
+    for (let m = 0; m < ansparMonate; m++) {
+      if (m > 0) price *= gAnspar;
+      baseLots[m] = {
+        shares: sparrateMonat / price,
+        costPerShare: price,
+      };
+    }
+    const retPrice = price;
+    let bruttoEndkapital = 0;
+    for (let m = 0; m < ansparMonate; m++) {
+      bruttoEndkapital += baseLots[m].shares * retPrice;
+    }
+
+    function runWithdrawal(targetNet, recordYearly) {
+      const lots = new Array(ansparMonate);
+      for (let m = 0; m < ansparMonate; m++) {
+        lots[m] = { shares: baseLots[m].shares, costPerShare: baseLots[m].costPerShare };
+      }
+
+      let head = 0;
+      let curPrice = retPrice;
+      let remFreibetrag = pauschbetrag;
+      let totalTax = 0;
+      let totalUsedFreibetrag = 0;
+      const yearlyBrutto = recordYearly ? [] : null;
+      const yearlyNetto = recordYearly ? [] : null;
+
+      for (let t = 1; t <= entnahmeMonate; t++) {
+        if ((t - 1) % 12 === 0) {
+          remFreibetrag = pauschbetrag;
+        }
+        curPrice *= gAuszahlung;
+
+        let needNet = targetNet;
+        while (needNet > 1e-9 && head < lots.length) {
+          const lot = lots[head];
+          const lotVal = lot.shares * curPrice;
+          if (lotVal <= 1e-12) {
+            head++;
+            continue;
+          }
+
+          const gainFrac = Math.max(0, (curPrice - lot.costPerShare) / curPrice);
+          const taxableFrac = gainFrac * tfsFactor;
+          const lotTaxable = lotVal * taxableFrac;
+          const usedFreeFull = Math.min(remFreibetrag, lotTaxable);
+          const lotTaxFull = Math.max(0, lotTaxable - usedFreeFull) * abgRate;
+          const lotNetFull = lotVal - lotTaxFull;
+
+          if (lotNetFull <= needNet + 1e-9) {
+            needNet -= lotNetFull;
+            remFreibetrag -= usedFreeFull;
+            totalUsedFreibetrag += usedFreeFull;
+            totalTax += lotTaxFull;
+            lot.shares = 0;
+            head++;
+          } else {
+            let proceeds;
+            let tax;
+            let usedFree;
+            if (taxableFrac <= 1e-12 || abgRate <= 0) {
+              proceeds = needNet;
+              tax = 0;
+              usedFree = Math.min(remFreibetrag, proceeds * taxableFrac);
+            } else {
+              const pFree = remFreibetrag / taxableFrac;
+              if (needNet <= pFree) {
+                proceeds = needNet;
+                usedFree = proceeds * taxableFrac;
+                tax = 0;
+              } else {
+                const effRate = taxableFrac * abgRate;
+                const pTaxed = (needNet - pFree) / (1 - effRate);
+                proceeds = pFree + pTaxed;
+                usedFree = remFreibetrag;
+                tax = pTaxed * effRate;
+              }
+            }
+
+            const soldShares = Math.min(lot.shares, proceeds / curPrice);
+            lot.shares -= soldShares;
+            remFreibetrag = Math.max(0, remFreibetrag - usedFree);
+            totalUsedFreibetrag += usedFree;
+            totalTax += tax;
+            needNet = 0;
+          }
+        }
+
+        if (needNet > 1e-6) {
+          return { ok: false };
+        }
+
+        if (recordYearly && t % 12 === 0) {
+          let remBrutto = 0;
+          for (let k = head; k < lots.length; k++) {
+            remBrutto += lots[k].shares * curPrice;
+          }
+          const remMonths = entnahmeMonate - t;
+          yearlyBrutto.push(remMonths === 0 ? 0 : Math.max(0, remBrutto));
+          yearlyNetto.push(remMonths === 0 ? 0 : presentValueMonthly(targetNet, rAuszahlung, remMonths));
+        }
+      }
+
+      return {
+        ok: true,
+        totalTax,
+        totalUsedFreibetrag,
+        yearlyBrutto,
+        yearlyNetto,
+      };
+    }
+
+    const maxGrossPmt = annuityMonthly(bruttoEndkapital, rAuszahlung, entnahmeMonate);
+    if (maxGrossPmt <= 0 || !Number.isFinite(maxGrossPmt)) {
+      return {
+        bruttoEndkapital,
+        monatsrenteNetto: 0,
+        nettoBarwert: 0,
+        steuerBarwert: bruttoEndkapital,
+        steuerGesamtEntnahme: 0,
+        freibetragGenutztGesamt: 0,
+        yearlyBrutto: new Array(entnahmeJahre).fill(0),
+        yearlyNetto: new Array(entnahmeJahre).fill(0),
+      };
+    }
+
+    // Bisektion für exakte konstante monatliche Netto-Entnahme bis Kapital = 0 €
+    let lo = 0;
+    let hi = maxGrossPmt;
+    for (let k = 0; k < 48; k++) {
+      const mid = (lo + hi) / 2;
+      if (runWithdrawal(mid, false).ok) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    const finalSim = runWithdrawal(lo, true);
+    const nettoBarwert = Math.min(
+      bruttoEndkapital,
+      presentValueMonthly(lo, rAuszahlung, entnahmeMonate)
+    );
+    const steuerBarwert = Math.max(0, bruttoEndkapital - nettoBarwert);
+
+    return {
+      bruttoEndkapital,
+      monatsrenteNetto: lo,
+      nettoBarwert,
+      steuerBarwert,
+      steuerGesamtEntnahme: finalSim.ok ? finalSim.totalTax : 0,
+      freibetragGenutztGesamt: finalSim.ok ? finalSim.totalUsedFreibetrag : 0,
+      yearlyBrutto: finalSim.ok ? finalSim.yearlyBrutto : new Array(entnahmeJahre).fill(0),
+      yearlyNetto: finalSim.ok ? finalSim.yearlyNetto : new Array(entnahmeJahre).fill(0),
+    };
+  }
+
+  /**
    * Vollständige Szenario-Berechnung für AV-Depot, Privates ETF-Depot und Rentenüberblick.
    */
   function calculateScenario(rawInputs) {
@@ -701,22 +919,33 @@
     const avMonatsrenteNetto = avMonatsrenteBrutto * (1 - avAbgabenSatz);
     const avGesamtAuszahlungNetto = avEinmalentnahmeNetto + avMonatsrenteNetto * entnahmeMonate;
 
-    // 4b. Privates ETF-Depot Berechnung
+    // 4b. Privates ETF-Depot Berechnung (schrittweise FIFO-Entnahmesimulation inkl. Steuerstundung)
     const etfSparrateMonat =
       p.vergleichsmodus === 'netto' ? effektiverNettoEinsatzMonat : p.eigenbeitragMonat;
     const etfEinzahlungenGesamt = etfSparrateMonat * ansparMonate;
-    const etfBruttoEndkapital = futureValueMonthly(etfSparrateMonat, rEtfAnspar, ansparMonate);
+    const etfFifo = simulateEtfFifoWithdrawal({
+      sparrateMonat: etfSparrateMonat,
+      rAnspar: rEtfAnspar,
+      ansparMonate,
+      rAuszahlung: rEtfAuszahlung,
+      entnahmeMonate,
+      teilfreistellungPct: p.teilfreistellung,
+      abgeltungsteuerPct: p.abgeltungsteuer,
+      sparerPauschbetragJahr: p.sparerPauschbetrag,
+    });
+
+    const etfBruttoEndkapital = etfFifo.bruttoEndkapital;
     const etfGewinn = Math.max(0, etfBruttoEndkapital - etfEinzahlungenGesamt);
     const etfGewinnAnteil = etfBruttoEndkapital > 0 ? etfGewinn / etfBruttoEndkapital : 0;
 
-    const etfSteuerpflichtigerGewinn = etfGewinn * (1 - p.teilfreistellung / 100);
-    const etfFreibetragGesamt = p.sparerPauschbetrag * entnahmeJahre;
-    const etfBemessungsgrundlage = Math.max(0, etfSteuerpflichtigerGewinn - etfFreibetragGesamt);
-    const etfSteuerBeiRenteneintritt = etfBemessungsgrundlage * (p.abgeltungsteuer / 100);
-    const etfNettoEndkapital = Math.max(0, etfBruttoEndkapital - etfSteuerBeiRenteneintritt);
+    // Barwert der FIFO-Steuern bei Renteneintritt -> konsistent zu Brutto-Endkapital & Netto-Rente
+    const etfSteuerBeiRenteneintritt = etfFifo.steuerBarwert;
+    const etfNettoEndkapital = etfFifo.nettoBarwert;
+    const etfSteuerGesamtEntnahme = etfFifo.steuerGesamtEntnahme;
+    const etfFreibetragGenutztGesamt = etfFifo.freibetragGenutztGesamt;
 
     const etfMonatsrenteBrutto = annuityMonthly(etfBruttoEndkapital, rEtfAuszahlung, entnahmeMonate);
-    const etfMonatsrenteNetto = annuityMonthly(etfNettoEndkapital, rEtfAuszahlung, entnahmeMonate);
+    const etfMonatsrenteNetto = etfFifo.monatsrenteNetto;
     const etfGesamtAuszahlungNetto = etfMonatsrenteNetto * entnahmeMonate;
 
     // 4c. Vergleich & Vorsprung
@@ -745,6 +974,10 @@
     const zvEAlterJahr = zvEAlterMonat * 12;
 
     // 5. Jährliche Zeitreihe über Anspar- und Entnahmephase
+    const etfEffGainTaxFactor = etfGewinn > 0 ? etfSteuerBeiRenteneintritt / etfGewinn : 0;
+    const etfEffCapTaxRatio =
+      etfBruttoEndkapital > 0 ? etfSteuerBeiRenteneintritt / etfBruttoEndkapital : 0;
+
     const timeline = [];
     for (let age = p.aktuellesAlter; age <= p.endAlter; age++) {
       if (age <= p.rentenAlter) {
@@ -752,12 +985,19 @@
         const avBrutto = futureValueMonthly(avSparrateMonat, rAvAnspar, elapsedMonths);
         const avNetto = avBrutto * (1 - avAbgabenSatz);
 
-        const etfBrutto = futureValueMonthly(etfSparrateMonat, rEtfAnspar, elapsedMonths);
-        const etfEinz = etfSparrateMonat * elapsedMonths;
-        const etfGew = Math.max(0, etfBrutto - etfEinz);
-        const etfStPfl = etfGew * (1 - p.teilfreistellung / 100);
-        const etfTax = Math.max(0, etfStPfl - etfFreibetragGesamt) * (p.abgeltungsteuer / 100);
-        const etfNetto = Math.max(0, etfBrutto - etfTax);
+        let etfBrutto;
+        let etfNetto;
+        if (age === p.rentenAlter) {
+          etfBrutto = etfBruttoEndkapital;
+          etfNetto = etfNettoEndkapital;
+        } else {
+          etfBrutto = futureValueMonthly(etfSparrateMonat, rEtfAnspar, elapsedMonths);
+          const etfEinz = etfSparrateMonat * elapsedMonths;
+          const etfGew = Math.max(0, etfBrutto - etfEinz);
+          const etfTaxProj =
+            etfGewinn > 0 ? etfGew * etfEffGainTaxFactor : etfBrutto * etfEffCapTaxRatio;
+          etfNetto = Math.max(0, etfBrutto - etfTaxProj);
+        }
 
         timeline.push({
           age,
@@ -768,6 +1008,7 @@
           etfNetto,
         });
       } else {
+        const withdrawYearIdx = age - p.rentenAlter - 1;
         const withdrawMonths = (age - p.rentenAlter) * 12;
         const avBrutto = remainingAnnuityBalance(
           avRestkapitalBrutto,
@@ -783,20 +1024,14 @@
           withdrawMonths,
           entnahmeMonate
         );
-        const etfBrutto = remainingAnnuityBalance(
-          etfBruttoEndkapital,
-          etfMonatsrenteBrutto,
-          rEtfAuszahlung,
-          withdrawMonths,
-          entnahmeMonate
-        );
-        const etfNetto = remainingAnnuityBalance(
-          etfNettoEndkapital,
-          etfMonatsrenteNetto,
-          rEtfAuszahlung,
-          withdrawMonths,
-          entnahmeMonate
-        );
+        const etfBrutto =
+          etfFifo.yearlyBrutto[withdrawYearIdx] !== undefined
+            ? etfFifo.yearlyBrutto[withdrawYearIdx]
+            : 0;
+        const etfNetto =
+          etfFifo.yearlyNetto[withdrawYearIdx] !== undefined
+            ? etfFifo.yearlyNetto[withdrawYearIdx]
+            : 0;
 
         timeline.push({
           age,
@@ -872,6 +1107,8 @@
         gewinn: etfGewinn,
         gewinnAnteil: etfGewinnAnteil,
         steuerBeiRenteneintritt: etfSteuerBeiRenteneintritt,
+        steuerGesamtEntnahme: etfSteuerGesamtEntnahme,
+        freibetragGenutztGesamt: etfFreibetragGenutztGesamt,
         nettoEndkapital: etfNettoEndkapital,
         monatsrenteBrutto: etfMonatsrenteBrutto,
         monatsrenteNetto: etfMonatsrenteNetto,
@@ -1132,7 +1369,7 @@
     sparerPauschbetrag: {
       title: 'Sparer-Pauschbetrag im Alter',
       badge: '§ 20 Abs. 9 EStG',
-      text: 'Jährlicher Freibetrag für Kapitalerträge (gesetzlich 1.000 € für Ledige bzw. 2.000 € für Verheiratete). Trage hier den Anteil ein, der im Alter noch ungenutzt für dieses ETF-Depot zur Verfügung steht.',
+      text: 'Jährlicher Freibetrag für Kapitalerträge (gesetzlich 1.000 € für Ledige bzw. 2.000 € für Verheiratete). Wird in der FIFO-Entnahmesimulation exakt jahrweise auf die realisierten Gewinne (nach Teilfreistellung) angerechnet — ungenutzte Reste verfallen am Jahresende.',
     },
 
     // E. Rendite & Inflation
@@ -2232,13 +2469,14 @@
           etfVal: etf.gewinn,
         },
         {
-          label: 'Steuern & Abgaben im Alter',
-          sub: `AV: ${fmtPct(av.abgabenSatz * 100)} auf 100 % · ETF: ${fmtPct(p.abgeltungsteuer)} nach ${p.teilfreistellung} % TFS`,
+          label: 'Steuern & Abgaben im Alter (Barwert)',
+          sub: `AV: ${fmtPct(av.abgabenSatz * 100)} auf 100 % · ETF: FIFO-Steuerbarwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)} über ${horizon.entnahmeJahre} J.)`,
           avVal: -av.steuerBeiRenteneintritt,
           etfVal: -etf.steuerBeiRenteneintritt,
         },
         {
           label: 'Netto-Endkapital bei Renteneintritt',
+          sub: 'Entnahme-äquivalenter Barwert nach Steuern (inkl. Steuerstundung)',
           avVal: av.nettoEndkapital,
           etfVal: etf.nettoEndkapital,
           highlight: true,
@@ -2253,7 +2491,7 @@
         },
         {
           label: 'Monatliche Netto-Zusatzrente',
-          sub: `Schrittweise Entnahme bei ${fmtPct(p.renditeAuszahlung)} Bruttorendite p.a.`,
+          sub: `Schrittweise FIFO-Entnahme mit Steuerstundung (${fmtPct(p.renditeAuszahlung)} Bruttorendite p.a.)`,
           avVal: av.monatsrenteNetto,
           etfVal: etf.monatsrenteNetto,
           decimals: 2,
@@ -2262,7 +2500,7 @@
         },
         {
           label: 'Summe aller Netto-Auszahlungen',
-          sub: 'Einmalentnahme netto + alle monatlichen Netto-Renten',
+          sub: `AV inkl. Einmalentnahme · ETF inkl. ${fmtEur(etf.freibetragGenutztGesamt)} genutztem Pauschbetrag`,
           avVal: av.gesamtAuszahlungNetto,
           etfVal: etf.gesamtAuszahlungNetto,
         },
@@ -2719,7 +2957,9 @@
     toRealRate,
     futureValueMonthly,
     annuityMonthly,
+    presentValueMonthly,
     remainingAnnuityBalance,
+    simulateEtfFifoWithdrawal,
     calculateScenario,
     encodeStateToQuery,
     decodeStateFromQuery,
