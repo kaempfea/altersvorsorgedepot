@@ -541,9 +541,9 @@
                 <button type="button" class="info-btn" data-info="kaufkraftModus" aria-label="Erklärung: Darstellung Nominal vs. Real">i</button>
               </div>
               <div class="segmented" role="radiogroup" aria-label="Kaufkraft-Darstellung">
-                <input type="radio" id="kaufkraft-nominal" name="kaufkraftModus" value="nominal" checked>
+                <input type="radio" id="kaufkraft-nominal" name="kaufkraftModus" value="nominal">
                 <label for="kaufkraft-nominal">Nominal</label>
-                <input type="radio" id="kaufkraft-real" name="kaufkraftModus" value="real">
+                <input type="radio" id="kaufkraft-real" name="kaufkraftModus" value="real" checked>
                 <label for="kaufkraft-real">Real (Kaufkraft heute)</label>
               </div>
             </div>
@@ -696,7 +696,16 @@
           <span class="dot dot-etf"></span>
           <span>ETF-Depot: <strong id="pill-etf-rate">113,10 €/M. (gleicher Netto-Einsatz)</strong></span>
         </div>
-        <div class="status-item status-mode" id="pill-inflation-mode">Nominalwerte</div>
+        <div class="status-item status-mode-wrap">
+          <div class="segmented segmented-sm status-kaufkraft-toggle" role="radiogroup" aria-label="Darstellung Nominal oder Real">
+            <input type="radio" id="dash-kaufkraft-nominal" name="dashKaufkraftModus" value="nominal">
+            <label for="dash-kaufkraft-nominal">Nominal</label>
+            <input type="radio" id="dash-kaufkraft-real" name="dashKaufkraftModus" value="real" checked>
+            <label for="dash-kaufkraft-real">Real (<span id="dash-inflation-rate">2,6 %</span>)</label>
+          </div>
+          <button type="button" class="info-btn" data-info="kaufkraftModus" aria-label="Erklärung: Darstellung Nominal vs. Real">i</button>
+          <span class="status-mode print-only" id="pill-inflation-mode">Real · Kaufkraft heute (2,6 % Inflation)</span>
+        </div>
       </div>
 
       <!-- 1. KPI-Karten -->

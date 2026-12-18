@@ -1056,6 +1056,32 @@ input[type="range"]:disabled::-moz-range-thumb {
   color: var(--text-secondary);
 }
 
+.status-mode-wrap {
+  margin-left: auto;
+  gap: 0.45rem;
+}
+
+.status-kaufkraft-toggle {
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.status-kaufkraft-toggle label {
+  padding: 0.26rem 0.65rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.status-kaufkraft-toggle input[value="real"]:checked + label {
+  background: var(--av-soft);
+  color: var(--av-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--av-color) 28%, transparent);
+}
+
+.print-only {
+  display: none;
+}
+
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -1517,7 +1543,8 @@ input[type="range"]:disabled::-moz-range-thumb {
     grid-template-columns: 1fr;
   }
 
-  .status-mode {
+  .status-mode,
+  .status-mode-wrap {
     margin-left: 0;
   }
 }
@@ -1553,9 +1580,14 @@ input[type="range"]:disabled::-moz-range-thumb {
   .header-actions,
   .sidebar,
   .segmented,
+  .info-btn,
   .info-popover,
   .toast {
     display: none !important;
+  }
+
+  .print-only {
+    display: inline-flex;
   }
 
   .app-layout {

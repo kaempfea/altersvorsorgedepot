@@ -14,7 +14,7 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v6';
+  const STORAGE_KEY = 'av_depot_rechner_state_v7';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
   const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
 
@@ -76,7 +76,7 @@
     renditeAnspar: 6.0,
     renditeAuszahlung: 3.0,
     inflation: 2.6,
-    kaufkraftModus: 'nominal', // 'nominal' | 'real'
+    kaufkraftModus: 'real', // 'nominal' | 'real'
 
     // F. Rentenphase & nachgelagerte Besteuerung
     gesetzlicheRenteBrutto: 2400,
@@ -389,7 +389,12 @@
     }
 
     out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
-    out.kaufkraftModus = raw.kaufkraftModus === 'real' ? 'real' : 'nominal';
+    out.kaufkraftModus =
+      raw.kaufkraftModus === 'nominal'
+        ? 'nominal'
+        : raw.kaufkraftModus === 'real'
+          ? 'real'
+          : DEFAULTS.kaufkraftModus;
 
     return out;
   }
@@ -1079,6 +1084,16 @@
       });
     });
 
+    // Dashboard Kaufkraft-Toggle (Nominal / Real) bidirektional mit Sidebar-Gruppe E synchronisieren
+    document.querySelectorAll('input[name="dashKaufkraftModus"]').forEach((radio) => {
+      radio.addEventListener('change', (e) => {
+        const mode = e.target.value === 'nominal' ? 'nominal' : 'real';
+        const sidebarRadio = form.querySelector(`input[name="kaufkraftModus"][value="${mode}"]`);
+        if (sidebarRadio) sidebarRadio.checked = true;
+        handleFormChange('kaufkraftModus');
+      });
+    });
+
     // Gesetzliche Werte sperren / entsperren
     const toggleStatutoryBtn = document.getElementById('btn-toggle-statutory');
     if (toggleStatutoryBtn) {
@@ -1320,7 +1335,7 @@
         hideTimer = setTimeout(closePopover, 160);
       }
 
-      form.querySelectorAll('.info-btn').forEach((btn) => {
+      document.querySelectorAll('.info-btn').forEach((btn) => {
         btn.setAttribute('aria-expanded', 'false');
 
         btn.addEventListener('mouseenter', () => {
@@ -1528,6 +1543,11 @@
           }
         }
       }
+
+      const dashRadio = document.querySelector(
+        `input[name="dashKaufkraftModus"][value="${s.kaufkraftModus}"]`
+      );
+      if (dashRadio) dashRadio.checked = true;
     }
 
     function updateRangeTrack(rangeEl) {
@@ -1639,7 +1659,7 @@
       );
       setText(
         'summary-group-e',
-        `${pct1Formatter.format(p.renditeAnspar)} % / ${pct1Formatter.format(p.renditeAuszahlung)} %`
+        `${pct1Formatter.format(p.renditeAnspar)} % · ${p.kaufkraftModus === 'real' ? 'Real' : 'Nominal'}`
       );
       setText('summary-group-f', `${pct1Formatter.format(p.grenzsteuerAlter)} % GSt.`);
     }
@@ -1654,6 +1674,12 @@
       const modeText =
         p.vergleichsmodus === 'netto' ? 'nach Steuererstattung' : 'gleiche Sparrate';
       setText('pill-etf-rate', `${fmtEur(etf.sparrateMonat, 2)}/M. (${modeText})`);
+
+      setText('dash-inflation-rate', `${pct1Formatter.format(p.inflation)} %`);
+      const dashRadio = document.querySelector(
+        `input[name="dashKaufkraftModus"][value="${p.kaufkraftModus}"]`
+      );
+      if (dashRadio) dashRadio.checked = true;
 
       const modeBadge = document.getElementById('pill-inflation-mode');
       if (modeBadge) {
@@ -1670,7 +1696,12 @@
       // KPI 1: Netto-Endkapital
       setText('kpi-av-netto', fmtEur(av.nettoEndkapital));
       setText('kpi-etf-netto', fmtEur(etf.nettoEndkapital));
-      setText('kpi-netto-foot', `Nach Steuerabzug mit ${p.rentenAlter} Jahren`);
+      setText(
+        'kpi-netto-foot',
+        p.kaufkraftModus === 'real'
+          ? `Kaufkraft heute (${pct1Formatter.format(p.inflation)} % Inflation) · Alter ${p.rentenAlter}`
+          : `Nominal nach Steuern · mit ${p.rentenAlter} Jahren`
+      );
 
       // KPI 2: Netto-Vorsprung
       const diff = comparison.diffNettoEndkapital;
