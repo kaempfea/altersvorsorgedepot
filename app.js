@@ -14,7 +14,7 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v7';
+  const STORAGE_KEY = 'av_depot_rechner_state_v8';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
   const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
 
@@ -46,6 +46,7 @@
 
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: 100000,
+    grenzsteuerHeuteAuto: true,
     grenzsteuerHeute: 42,
     bundesland: 'BY',
     veranlagung: 'einzel', // 'einzel' | 'zusammen'
@@ -86,6 +87,7 @@
     bavAgZuschuss: 30,
     bavRenditeAnspar: 5.0,
     bavRenditeAuszahlung: 2.0,
+    grenzsteuerAlterAuto: true,
     grenzsteuerAlter: 30,
     kvpvAvDepot: 0,
   });
@@ -227,6 +229,128 @@
       zone,
       soliEuro: Math.round(soliEuro),
       soliPct,
+    };
+  }
+
+  /**
+   * Exakter Grenzsteuersatz in % nach § 32a EStG (Tarif 2026) für Einzel- oder Zusammenveranlagung.
+   */
+  function calcMarginalEStRate2026(zve, veranlagung = 'einzel') {
+    const isSplitting = veranlagung === 'zusammen';
+    const x = Math.max(0, isSplitting ? zve / 2 : zve);
+    let rate = 0;
+    if (x <= 12348) {
+      rate = 0;
+    } else if (x <= 17799) {
+      const y = (x - 12348) / 10000;
+      rate = (1829.02 * y + 1400) / 100;
+    } else if (x <= 69878) {
+      const z = (x - 17799) / 10000;
+      rate = (346.20 * z + 2397) / 100;
+    } else if (x <= 277825) {
+      rate = 42.0;
+    } else {
+      rate = 45.0;
+    }
+    return clamp(Math.round(rate * 10) / 10, 0, 45);
+  }
+
+  /**
+   * Schätzt den heutigen Grenzsteuersatz (§ 32a EStG 2026) aus Bruttojahresgehalt,
+   * Veranlagungsart, Bundesland und Kinderzahl (inkl. Günstigerprüfung Kinderfreibetrag § 31 EStG).
+   */
+  function estimateGrenzsteuerHeute2026({
+    bruttoGehalt = 100000,
+    anzahlKinder = 0,
+    bundesland = 'BY',
+    veranlagung = 'einzel',
+  } = {}) {
+    const soliBase = estimateGermanSoli2026({
+      bruttoGehalt,
+      anzahlKinder,
+      bundesland,
+      veranlagung,
+    });
+    const kinder = Math.max(0, Math.round(Number(anzahlKinder) || 0));
+    const isSplitting = veranlagung === 'zusammen';
+    const calcTotalESt = (z) => (isSplitting ? 2 * calcESt2026(z / 2) : calcESt2026(z));
+
+    const zve = soliBase.zve;
+    const kinderFreibetrag = isSplitting ? 9756 : 4878;
+    const kindergeld = isSplitting ? 3060 : 1530;
+    const zveMitKinder = Math.max(0, zve - kinder * kinderFreibetrag);
+    const kinderFreibetragGuenstiger =
+      kinder > 0 && calcTotalESt(zve) - calcTotalESt(zveMitKinder) > kinder * kindergeld;
+    const zveEffektiv = kinderFreibetragGuenstiger ? zveMitKinder : zve;
+
+    return {
+      zve: Math.round(zveEffektiv),
+      kinderFreibetragGuenstiger,
+      rate: calcMarginalEStRate2026(zveEffektiv, veranlagung),
+    };
+  }
+
+  /**
+   * Schätzt den effektiven Grenzsteuersatz im Alter (§ 32a EStG 2026) auf die zusätzliche
+   * AV-Depot-/bAV-Rente auf Basis des geschätzten Alterseinkommens in heutiger Kaufkraft
+   * (GRV nach KV/PV + reale bAV-Rente + reale AV-Rente, ohne Verzerrung durch kalte Progression).
+   */
+  function estimateGrenzsteuerAlter2026(p = {}) {
+    const isSplitting = p.veranlagung === 'zusammen';
+    const ansparJahre = Math.max(1, (p.rentenAlter || 67) - (p.aktuellesAlter || 31));
+    const ansparMonate = ansparJahre * 12;
+    const entnahmeJahre = Math.max(1, (p.endAlter || 85) - (p.rentenAlter || 67));
+    const entnahmeMonate = entnahmeJahre * 12;
+    const inflation = toFiniteNumber(p.inflation, DEFAULTS.inflation);
+
+    // Reale bAV-Bruttorente (heutige Kaufkraft passend zum Tarif 2026)
+    const bavMonatsbeitrag = (p.bavEigenbeitrag || 0) + (p.bavAgZuschuss || 0);
+    const rBavAnsparReal = toRealRate((p.bavRenditeAnspar || 0) / 100, inflation);
+    const rBavAuszahlungReal = toRealRate((p.bavRenditeAuszahlung || 0) / 100, inflation);
+    const bavKapitalReal = futureValueMonthly(bavMonatsbeitrag, rBavAnsparReal, ansparMonate);
+    const bavRenteJahrReal = annuityMonthly(bavKapitalReal, rBavAuszahlungReal, entnahmeMonate) * 12;
+
+    // Reale AV-Depot-Bruttorente (vor Steuern im Alter, keine Zirkularität)
+    const eigenbeitragJahr = (p.eigenbeitragMonat || 0) * 12;
+    const zulageStufe1Euro = Math.min(eigenbeitragJahr, 360) * ((p.zulageStufe1 || 0) / 100);
+    const zulageStufe2Euro =
+      Math.max(0, Math.min(eigenbeitragJahr, 1800) - 360) * ((p.zulageStufe2 || 0) / 100);
+    const kinderzulageEuro =
+      eigenbeitragJahr >= 300 ? (p.anzahlKinder || 0) * (p.kinderzulageProKind || 0) : 0;
+    const avSparrateMonat = (p.eigenbeitragMonat || 0) + (zulageStufe1Euro + zulageStufe2Euro + kinderzulageEuro) / 12;
+    const rAvAnsparReal = toRealRate(((p.renditeAnspar || 0) - (p.kostenAv || 0)) / 100, inflation);
+    const rAvAuszahlungReal = toRealRate(((p.renditeAuszahlung || 0) - (p.kostenAv || 0)) / 100, inflation);
+    const avKapitalReal = futureValueMonthly(avSparrateMonat, rAvAnsparReal, ansparMonate);
+    const avRestKapitalReal = avKapitalReal * (1 - clamp(p.einmalentnahmeProzent || 0, 0, 30) / 100);
+    const avRenteJahrReal = annuityMonthly(avRestKapitalReal, rAvAuszahlungReal, entnahmeMonate) * 12;
+
+    // Steuerpflichtige GRV nach KV/PV + Pauschalen (§ 9a WK-Pauschale 102 € + 36 € Sonderausgaben)
+    const grvBrutto = Math.max(0, p.gesetzlicheRenteBrutto || 0);
+    const grvSteuerpflichtigJahr =
+      Math.max(
+        0,
+        grvBrutto * ((p.besteuerungsanteilRente || 0) / 100) -
+          grvBrutto * ((p.kvpvRente || 0) / 100)
+      ) * 12;
+    const pauschalenAlter = isSplitting ? 2 * (102 + 36) : 102 + 36;
+
+    const zvEBasis = Math.max(0, grvSteuerpflichtigJahr + bavRenteJahrReal - pauschalenAlter);
+    const zvEGesamt = zvEBasis + Math.max(0, avRenteJahrReal);
+
+    const calcTotalESt = (z) => (isSplitting ? 2 * calcESt2026(z / 2) : calcESt2026(z));
+    let rate;
+    if (avRenteJahrReal >= 100) {
+      const estDelta = calcTotalESt(zvEGesamt) - calcTotalESt(zvEBasis);
+      rate = clamp(Math.round((estDelta / avRenteJahrReal) * 1000) / 10, 0, 45);
+    } else {
+      rate = calcMarginalEStRate2026(zvEBasis, p.veranlagung);
+    }
+
+    return {
+      zvEBasis: Math.round(zvEBasis),
+      zvEGesamt: Math.round(zvEGesamt),
+      avRenteJahrReal: Math.round(avRenteJahrReal),
+      rate,
     };
   }
 
@@ -374,6 +498,18 @@
       out.soliHeute = soliInfo.soliPct;
     }
 
+    // Automatischer Grenzsteuersatz heute (§ 32a EStG 2026, manuell überschreibbar)
+    if (raw.grenzsteuerHeuteAuto !== undefined) {
+      out.grenzsteuerHeuteAuto = parseBooleanFlag(raw.grenzsteuerHeuteAuto, true);
+    } else if (raw.grenzsteuerHeute !== undefined) {
+      out.grenzsteuerHeuteAuto = false;
+    } else {
+      out.grenzsteuerHeuteAuto = true;
+    }
+    if (out.grenzsteuerHeuteAuto) {
+      out.grenzsteuerHeute = estimateGrenzsteuerHeute2026(out).rate;
+    }
+
     // Dynamische Vorabpauschale für thesaurierende ETFs (sofern nicht manuell überschrieben)
     if (raw.steuerDragAuto !== undefined) {
       out.steuerDragAuto = parseBooleanFlag(raw.steuerDragAuto, true);
@@ -386,6 +522,18 @@
     if (out.steuerDragAuto) {
       const vpInfo = estimateVorabpauschaleDrag(out);
       out.steuerDrag = vpInfo.eqDragPct;
+    }
+
+    // Automatischer Grenzsteuersatz im Alter (§ 32a EStG 2026, manuell überschreibbar)
+    if (raw.grenzsteuerAlterAuto !== undefined) {
+      out.grenzsteuerAlterAuto = parseBooleanFlag(raw.grenzsteuerAlterAuto, true);
+    } else if (raw.grenzsteuerAlter !== undefined) {
+      out.grenzsteuerAlterAuto = false;
+    } else {
+      out.grenzsteuerAlterAuto = true;
+    }
+    if (out.grenzsteuerAlterAuto) {
+      out.grenzsteuerAlter = estimateGrenzsteuerAlter2026(out).rate;
     }
 
     out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
@@ -634,11 +782,15 @@
     }
 
     const soliEstimate = estimateGermanSoli2026(p);
+    const grenzsteuerHeuteEstimate = estimateGrenzsteuerHeute2026(p);
+    const grenzsteuerAlterEstimate = estimateGrenzsteuerAlter2026(p);
     const vorabpauschaleEstimate = estimateVorabpauschaleDrag(p);
 
     return {
       inputs: p,
       soliEstimate,
+      grenzsteuerHeuteEstimate,
+      grenzsteuerAlterEstimate,
       vorabpauschaleEstimate,
       horizon: {
         ansparJahre,
@@ -765,7 +917,9 @@
     for (const key of Object.keys(DEFAULTS)) {
       if (key === 'kirchensteuerHeute') continue;
       if (key === 'soliHeute' && state.soliAuto) continue;
+      if (key === 'grenzsteuerHeute' && state.grenzsteuerHeuteAuto) continue;
       if (key === 'steuerDrag' && state.steuerDragAuto) continue;
+      if (key === 'grenzsteuerAlter' && state.grenzsteuerAlterAuto) continue;
       if (state[key] !== DEFAULTS[key]) {
         params.set(key, String(state[key]));
       }
@@ -860,11 +1014,12 @@
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: {
       title: 'Bruttojahresgehalt',
-      text: 'Dein jährliches Bruttoeinkommen dient zur automatischen Berechnung des Solidaritätszuschlags (über geschätztes zvE nach Sozialabgaben 2026) und zur Orientierung für deinen Grenzsteuersatz.',
+      text: 'Dein jährliches Bruttoeinkommen dient zur automatischen Berechnung deines Grenzsteuersatzes (§ 32a EStG 2026) und des Solidaritätszuschlags über das geschätzte zu versteuernde Einkommen (zvE nach Sozialabgaben).',
     },
     grenzsteuerHeute: {
       title: 'Persönlicher Grenzsteuersatz heute',
-      text: 'Einkommensteuersatz auf deinen jeweils letzten verdienten Euro. Je höher dieser Satz heute liegt, desto höher fällt die zusätzliche Steuererstattung über die Günstigerprüfung beim AV-Depot aus.',
+      badge: '§ 32a EStG 2026',
+      text: 'Wird im Auto-Modus direkt nach dem ESt-Tarif 2026 aus Bruttogehalt, Veranlagungsart (Einzel/Splitting), Bundesland und Kinderfreibetrag abgeleitet. Je höher dieser Satz heute liegt, desto größer fällt die Steuererstattung über die Günstigerprüfung aus. Jederzeit manuell anpassbar.',
     },
     bundesland: {
       title: 'Bundesland',
@@ -873,8 +1028,8 @@
     },
     veranlagung: {
       title: 'Veranlagungsart',
-      badge: 'Soli-Freigrenze',
-      text: 'Einzelveranlagung (Grundtabelle, Soli-Freigrenze 20.350 € ESt) oder Zusammenveranlagung für Ehepaare (Splittingtabelle, doppelte Soli-Freigrenze 40.700 € ESt und voller Kinderfreibetrag).',
+      badge: 'Grund- vs. Splittingtarif',
+      text: 'Einzelveranlagung (Grundtabelle, Soli-Freigrenze 20.350 € ESt) oder Zusammenveranlagung für Ehepaare (Splittingtabelle, halbiertes Progressions-zvE für den Grenzsteuersatz heute & im Alter sowie doppelte Soli-Freigrenze 40.700 € ESt).',
     },
     kirchensteuerPflicht: {
       title: 'Kirchensteuerpflichtig',
@@ -978,7 +1133,8 @@
     // F. Rentenphase & Steuern im Alter
     grenzsteuerAlter: {
       title: 'Grenzsteuersatz im Alter (AV & bAV)',
-      text: 'Persönlicher Einkommensteuersatz im Ruhestand. Da Auszahlungen aus dem AV-Depot und der bAV zu 100 % nachgelagert besteuert werden, ist ein niedrigerer Steuersatz im Alter gegenüber heute ein zentraler Vorteil.',
+      badge: '§ 32a EStG 2026',
+      text: 'Wird im Auto-Modus automatisch als effektiver Grenzsteuersatz auf deine zusätzliche AV-Rente aus dem geschätzten Alterseinkommen (gesetzliche Rente nach KV/PV + bAV + AV-Rente in heutiger Kaufkraft, inkl. Einzel-/Splittingtarif) ermittelt. Jederzeit manuell anpassbar.',
     },
     kvpvAvDepot: {
       title: 'KV/PV-Beitrag auf AV-Depot',
@@ -1123,6 +1279,30 @@
         persistState(state);
         render(calculateScenario(state));
         showToast('Vorabpauschale wieder automatisch berechnet');
+      });
+    }
+
+    // Button: Grenzsteuersatz heute wieder automatisch ableiten
+    const grenzHeuteAutoBtn = document.getElementById('btn-grenzsteuer-heute-auto');
+    if (grenzHeuteAutoBtn) {
+      grenzHeuteAutoBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, grenzsteuerHeuteAuto: true });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Grenzsteuersatz heute wieder automatisch berechnet');
+      });
+    }
+
+    // Button: Grenzsteuersatz im Alter wieder automatisch ableiten
+    const grenzAlterAutoBtn = document.getElementById('btn-grenzsteuer-alter-auto');
+    if (grenzAlterAutoBtn) {
+      grenzAlterAutoBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, grenzsteuerAlterAuto: true });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Grenzsteuersatz im Alter wieder automatisch berechnet');
       });
     }
 
@@ -1414,12 +1594,26 @@
 
     function readFormValues(changedKey) {
       const isSteuerDragEdit = changedKey === 'steuerDrag' || changedKey === 'steuerDrag_range';
+      const isGrenzHeuteEdit =
+        changedKey === 'grenzsteuerHeute' || changedKey === 'grenzsteuerHeute_range';
+      const isGrenzAlterEdit =
+        changedKey === 'grenzsteuerAlter' || changedKey === 'grenzsteuerAlter_range';
       const raw = {
         soliAuto: statutoryLocked,
         steuerDragAuto: isSteuerDragEdit ? false : state.steuerDragAuto,
+        grenzsteuerHeuteAuto: isGrenzHeuteEdit ? false : state.grenzsteuerHeuteAuto,
+        grenzsteuerAlterAuto: isGrenzAlterEdit ? false : state.grenzsteuerAlterAuto,
       };
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'soliAuto' || key === 'steuerDragAuto' || key === 'kirchensteuerHeute') continue;
+        if (
+          key === 'soliAuto' ||
+          key === 'steuerDragAuto' ||
+          key === 'grenzsteuerHeuteAuto' ||
+          key === 'grenzsteuerAlterAuto' ||
+          key === 'kirchensteuerHeute'
+        ) {
+          continue;
+        }
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const checked = form.querySelector(`input[name="${key}"]:checked`);
           raw[key] = checked ? checked.value : DEFAULTS[key];
@@ -1432,6 +1626,16 @@
         }
       }
       return raw;
+    }
+
+    function syncAutoFieldControl(fieldId, value) {
+      const numEl = document.getElementById(fieldId);
+      const rangeEl = document.getElementById(`${fieldId}_range`);
+      if (numEl) numEl.value = String(value);
+      if (rangeEl) {
+        rangeEl.value = String(value);
+        updateRangeTrack(rangeEl);
+      }
     }
 
     function handleFormChange(changedKey) {
@@ -1457,27 +1661,11 @@
       state = sanitizeInputs(next);
       updateDynamicAgeConstraints(state);
 
-      // Live-Sync für automatisch abgeleiteten Soli-Slider bei Brutto-/Kinder-/Bundesland-Änderung
-      if (state.soliAuto) {
-        const soliInput = document.getElementById('soliHeute');
-        const soliRange = document.getElementById('soliHeute_range');
-        if (soliInput) soliInput.value = String(state.soliHeute);
-        if (soliRange) {
-          soliRange.value = String(state.soliHeute);
-          updateRangeTrack(soliRange);
-        }
-      }
-
-      // Live-Sync für dynamische Vorabpauschale bei Rendite-/TER-/Laufzeit-Änderung
-      if (state.steuerDragAuto) {
-        const dragInput = document.getElementById('steuerDrag');
-        const dragRange = document.getElementById('steuerDrag_range');
-        if (dragInput) dragInput.value = String(state.steuerDrag);
-        if (dragRange) {
-          dragRange.value = String(state.steuerDrag);
-          updateRangeTrack(dragRange);
-        }
-      }
+      // Live-Sync für automatisch abgeleitete Felder (Soli, Grenzsteuersätze, Vorabpauschale)
+      if (state.soliAuto) syncAutoFieldControl('soliHeute', state.soliHeute);
+      if (state.grenzsteuerHeuteAuto) syncAutoFieldControl('grenzsteuerHeute', state.grenzsteuerHeute);
+      if (state.steuerDragAuto) syncAutoFieldControl('steuerDrag', state.steuerDrag);
+      if (state.grenzsteuerAlterAuto) syncAutoFieldControl('grenzsteuerAlter', state.grenzsteuerAlter);
 
       persistState(state);
       render(calculateScenario(state));
@@ -1524,7 +1712,15 @@
       updateDynamicAgeConstraints(s);
 
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'soliAuto' || key === 'steuerDragAuto' || key === 'kirchensteuerHeute') continue;
+        if (
+          key === 'soliAuto' ||
+          key === 'steuerDragAuto' ||
+          key === 'grenzsteuerHeuteAuto' ||
+          key === 'grenzsteuerAlterAuto' ||
+          key === 'kirchensteuerHeute'
+        ) {
+          continue;
+        }
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const radio = form.querySelector(`input[name="${key}"][value="${s[key]}"]`);
           if (radio) radio.checked = true;
@@ -1581,7 +1777,15 @@
     }
 
     function renderSidebarSummaries(res) {
-      const { inputs: p, horizon, foerderung, soliEstimate, vorabpauschaleEstimate } = res;
+      const {
+        inputs: p,
+        horizon,
+        foerderung,
+        soliEstimate,
+        grenzsteuerHeuteEstimate,
+        grenzsteuerAlterEstimate,
+        vorabpauschaleEstimate,
+      } = res;
       setText(
         'sidebar-horizon-meta',
         `Ansparphase: ${horizon.ansparJahre} J. · Entnahme: ${horizon.entnahmeJahre} J.`
@@ -1591,6 +1795,26 @@
       const soliShort =
         p.soliHeute > 0 ? `Soli ${pct1Formatter.format(p.soliHeute)} %` : 'kein Soli';
       setText('summary-group-b', `${pct1Formatter.format(p.grenzsteuerHeute)} % · ${soliShort}`);
+
+      // Grenzsteuersatz heute Auto/Manuell-Status
+      const ghBadgeEl = document.getElementById('grenzsteuer-heute-badge');
+      const ghHintEl = document.getElementById('grenzsteuer-heute-hint');
+      const ghAutoBtn = document.getElementById('btn-grenzsteuer-heute-auto');
+      if (grenzsteuerHeuteEstimate) {
+        const veranlagungLabel = p.veranlagung === 'zusammen' ? 'Splitting' : 'Einzelveranlagung';
+        if (ghBadgeEl) {
+          ghBadgeEl.textContent = p.grenzsteuerHeuteAuto ? 'Auto' : 'Manuell';
+          ghBadgeEl.classList.toggle('badge-auto-active', p.grenzsteuerHeuteAuto);
+        }
+        if (ghHintEl) {
+          ghHintEl.textContent = p.grenzsteuerHeuteAuto
+            ? `Auto (§ 32a EStG 2026): gesch. zvE ${fmtEur(grenzsteuerHeuteEstimate.zve)} (${veranlagungLabel}).`
+            : `Manuell gesetzt (Auto-Richtwert aus zvE ${fmtEur(grenzsteuerHeuteEstimate.zve)}: ${pct1Formatter.format(grenzsteuerHeuteEstimate.rate)} %).`;
+        }
+        if (ghAutoBtn) {
+          ghAutoBtn.hidden = p.grenzsteuerHeuteAuto;
+        }
+      }
 
       // Kirchensteuer-Status nach Bundesland
       const bl = BUNDESLAENDER[p.bundesland] || BUNDESLAENDER.NW;
@@ -1640,6 +1864,26 @@
         }
         if (dragAutoBtn) {
           dragAutoBtn.hidden = p.steuerDragAuto;
+        }
+      }
+
+      // Grenzsteuersatz im Alter Auto/Manuell-Status
+      const gaBadgeEl = document.getElementById('grenzsteuer-alter-badge');
+      const gaHintEl = document.getElementById('grenzsteuer-alter-hint');
+      const gaAutoBtn = document.getElementById('btn-grenzsteuer-alter-auto');
+      if (grenzsteuerAlterEstimate) {
+        const veranlagungLabel = p.veranlagung === 'zusammen' ? 'Splitting' : 'Einzel';
+        if (gaBadgeEl) {
+          gaBadgeEl.textContent = p.grenzsteuerAlterAuto ? 'Auto' : 'Manuell';
+          gaBadgeEl.classList.toggle('badge-auto-active', p.grenzsteuerAlterAuto);
+        }
+        if (gaHintEl) {
+          gaHintEl.textContent = p.grenzsteuerAlterAuto
+            ? `Auto (§ 32a EStG, ${veranlagungLabel}): gesch. zvE ${fmtEur(grenzsteuerAlterEstimate.zvEBasis)} → ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)} (real).`
+            : `Manuell gesetzt (Auto-Richtwert bei zvE ${fmtEur(grenzsteuerAlterEstimate.zvEGesamt)}: ${pct1Formatter.format(grenzsteuerAlterEstimate.rate)} %).`;
+        }
+        if (gaAutoBtn) {
+          gaAutoBtn.hidden = p.grenzsteuerAlterAuto;
         }
       }
 
@@ -2317,8 +2561,11 @@
     BUNDESLAENDER,
     DEFAULTS,
     calcESt2026,
+    calcMarginalEStRate2026,
     getKirchensteuerRate,
     estimateGermanSoli2026,
+    estimateGrenzsteuerHeute2026,
+    estimateGrenzsteuerAlter2026,
     estimateVorabpauschaleDrag,
     sanitizeInputs,
     toRealRate,
