@@ -14,8 +14,9 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v2';
+  const STORAGE_KEY = 'av_depot_rechner_state_v3';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
+  const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
 
   const BUNDESLAENDER = Object.freeze({
     BW: { name: 'Baden-Württemberg', kist: 8, pvExtra: 0 },
@@ -62,12 +63,13 @@
     kostenAv: 0.2,
     einmalentnahmeProzent: 0,
 
-    // D. Privates ETF-Depot (Vergleichsszenario)
+    // D. Privates ETF-Depot (Vergleichsszenario, thesaurierend)
     vergleichsmodus: 'netto', // 'netto' | 'brutto'
     kostenEtf: 0.2,
     abgeltungsteuer: 26.375,
     teilfreistellung: 30,
-    steuerDrag: 0.0,
+    steuerDragAuto: true,
+    steuerDrag: 0.17,
     sparerPauschbetrag: 0,
 
     // E. Rendite & Inflation
@@ -229,6 +231,100 @@
   }
 
   /**
+   * Berechnet den effektiven jährlichen Rendite-Drag (in % p.a.) der Vorabpauschale
+   * für einen thesaurierenden Aktien-ETF nach §§ 18, 19 Abs. 1 InvStG (BMF-Basiszins 2026: 3,20 %).
+   * Berücksichtigt die volle Anrechnung bereits versteuerter Vorabpauschalen beim Verkauf,
+   * sodass exakt der Zinseszinsverlust (ohne Doppelbesteuerung) ermittelt wird.
+   */
+  function estimateVorabpauschaleDrag({
+    aktuellesAlter = 31,
+    rentenAlter = 67,
+    renditeAnspar = 6.0,
+    kostenEtf = 0.2,
+    abgeltungsteuer = 26.375,
+    teilfreistellung = 30,
+    basiszins = BASISZINS_2026,
+  } = {}) {
+    const years = Math.max(1, Math.round(rentenAlter - aktuellesAlter));
+    const rNet = Math.max(0, (renditeAnspar - kostenEtf) / 100);
+    const bz = Math.max(0, basiszins / 100);
+    const effTax = clamp((abgeltungsteuer / 100) * (1 - teilfreistellung / 100), 0, 0.99);
+
+    const basisertragPct = Math.min(bz * 0.7, rNet) * 100;
+    const annualPrepayPct = Math.round(basisertragPct * effTax * 100) / 100;
+
+    if (rNet <= 1e-9 || bz <= 0 || effTax <= 0) {
+      return {
+        basiszins,
+        basisertragPct: 0,
+        annualPrepayPct: 0,
+        eqDragPct: 0,
+      };
+    }
+
+    const pmt = 100; // skaleninvariant ohne Anspar-Freibetrag
+    const im = rNet / 12;
+
+    let balance = 0;
+    let costBasis = 0;
+    let vorabCredit = 0;
+
+    for (let y = 0; y < years; y++) {
+      const startVal = balance;
+      for (let m = 0; m < 12; m++) {
+        balance = balance * (1 + im) + pmt;
+        costBasis += pmt;
+      }
+      const yearlyGain = Math.max(0, balance - startVal - pmt * 12);
+      // § 18 Abs. 1 & 2 InvStG: ganzjährig auf Anfangsbestand + zeitanteilig (5,5/12) auf Sparplan
+      const basisErtrag = (startVal + pmt * 12 * (5.5 / 12)) * 0.7 * bz;
+      const vorab = Math.max(0, Math.min(basisErtrag, yearlyGain));
+      const vorabTax = vorab * effTax;
+
+      if (balance > 0 && vorabTax > 0) {
+        const sellFrac = Math.min(1, vorabTax / balance);
+        balance -= vorabTax;
+        vorabCredit = (vorabCredit + vorab) * (1 - sellFrac);
+        costBasis *= 1 - sellFrac;
+      }
+    }
+
+    const finalGain = Math.max(0, balance - costBasis);
+    const taxableAtSale = Math.max(0, finalGain - vorabCredit);
+    const exactNet = balance - taxableAtSale * effTax;
+
+    const months = years * 12;
+    const netAtDrag = (drag) => {
+      const r = rNet - drag;
+      const i = r / 12;
+      const fv = Math.abs(i) < 1e-12 ? pmt * months : pmt * ((Math.pow(1 + i, months) - 1) / i);
+      const gain = Math.max(0, fv - pmt * months);
+      return fv - gain * effTax;
+    };
+
+    const netZero = netAtDrag(0);
+    if (exactNet >= netZero) {
+      return { basiszins, basisertragPct: Math.round(basisertragPct * 100) / 100, annualPrepayPct, eqDragPct: 0 };
+    }
+
+    let lo = 0;
+    let hi = rNet;
+    for (let k = 0; k < 42; k++) {
+      const mid = (lo + hi) / 2;
+      if (netAtDrag(mid) > exactNet) lo = mid;
+      else hi = mid;
+    }
+
+    const eqDragPct = Math.round(((lo + hi) / 2) * 10000) / 100;
+    return {
+      basiszins,
+      basisertragPct: Math.round(basisertragPct * 100) / 100,
+      annualPrepayPct,
+      eqDragPct: clamp(eqDragPct, 0, 1.5),
+    };
+  }
+
+  /**
    * Bereinigt und validiert alle Eingabeparameter inklusive Alters-Konsistenz.
    */
   function sanitizeInputs(raw = {}) {
@@ -276,6 +372,20 @@
     if (out.soliAuto) {
       const soliInfo = estimateGermanSoli2026(out);
       out.soliHeute = soliInfo.soliPct;
+    }
+
+    // Dynamische Vorabpauschale für thesaurierende ETFs (sofern nicht manuell überschrieben)
+    if (raw.steuerDragAuto !== undefined) {
+      out.steuerDragAuto = parseBooleanFlag(raw.steuerDragAuto, true);
+    } else if (raw.steuerDrag !== undefined) {
+      out.steuerDragAuto = false;
+    } else {
+      out.steuerDragAuto = true;
+    }
+
+    if (out.steuerDragAuto) {
+      const vpInfo = estimateVorabpauschaleDrag(out);
+      out.steuerDrag = vpInfo.eqDragPct;
     }
 
     out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
@@ -519,10 +629,12 @@
     }
 
     const soliEstimate = estimateGermanSoli2026(p);
+    const vorabpauschaleEstimate = estimateVorabpauschaleDrag(p);
 
     return {
       inputs: p,
       soliEstimate,
+      vorabpauschaleEstimate,
       horizon: {
         ansparJahre,
         ansparMonate,
@@ -620,6 +732,11 @@
     maximumFractionDigits: 1,
   });
 
+  const pct2Formatter = new Intl.NumberFormat('de-DE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
   function fmtEur(value, decimals = 0) {
     const raw = Number.isFinite(value) ? value : 0;
     const safe = Math.abs(raw) < (decimals === 2 ? 0.005 : 0.5) ? 0 : raw;
@@ -643,6 +760,7 @@
     for (const key of Object.keys(DEFAULTS)) {
       if (key === 'kirchensteuerHeute') continue;
       if (key === 'soliHeute' && state.soliAuto) continue;
+      if (key === 'steuerDrag' && state.steuerDragAuto) continue;
       if (state[key] !== DEFAULTS[key]) {
         params.set(key, String(state[key]));
       }
@@ -819,8 +937,9 @@
       text: 'Bei Aktienfonds/-ETFs mit mindestens 51 % Aktienquote bleiben nach § 20 Abs. 1 InvStG pauschal 30 % aller Erträge und Kursgewinne steuerfrei. Der effektive Steuersatz sinkt dadurch auf 18,4625 %.',
     },
     steuerDrag: {
-      title: 'Steuer-Drag (Vorabpauschale)',
-      text: 'Geschätzter jährlicher Renditeabzug durch laufende Besteuerung während der Ansparphase (z. B. Vorabpauschale auf thesaurierende ETFs oder Ausschüttungen über dem Pauschbetrag). Im AV-Depot fällt keine Vorabpauschale an.',
+      title: 'Steuer-Drag Vorabpauschale (thesaurierend)',
+      badge: '§§ 18, 19 InvStG',
+      text: 'Automatisch berechnet für einen thesaurierenden Aktien-ETF mit aktuellem BMF-Basiszins 2026 (3,20 % → 2,24 % Basisertrag). Da gezahlte Vorabpauschalen beim Verkauf voll angerechnet werden (§ 19 InvStG), entspricht der echte Rendite-Drag exakt dem verlorenen Zinseszins auf die vorab gezahlte Steuer. Jederzeit manuell anpassbar.',
     },
     sparerPauschbetrag: {
       title: 'Sparer-Pauschbetrag im Alter',
@@ -972,6 +1091,18 @@
         syncStateToForm(state);
         persistState(state);
         render(calculateScenario(state));
+      });
+    }
+
+    // Button: Vorabpauschale-Drag wieder automatisch berechnen
+    const steuerDragAutoBtn = document.getElementById('btn-steuerdrag-auto');
+    if (steuerDragAutoBtn) {
+      steuerDragAutoBtn.addEventListener('click', () => {
+        state = sanitizeInputs({ ...state, steuerDragAuto: true });
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
+        showToast('Vorabpauschale wieder automatisch berechnet');
       });
     }
 
@@ -1248,10 +1379,14 @@
       }
     }
 
-    function readFormValues() {
-      const raw = { soliAuto: statutoryLocked };
+    function readFormValues(changedKey) {
+      const isSteuerDragEdit = changedKey === 'steuerDrag' || changedKey === 'steuerDrag_range';
+      const raw = {
+        soliAuto: statutoryLocked,
+        steuerDragAuto: isSteuerDragEdit ? false : state.steuerDragAuto,
+      };
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'soliAuto' || key === 'kirchensteuerHeute') continue;
+        if (key === 'soliAuto' || key === 'steuerDragAuto' || key === 'kirchensteuerHeute') continue;
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const checked = form.querySelector(`input[name="${key}"]:checked`);
           raw[key] = checked ? checked.value : DEFAULTS[key];
@@ -1267,7 +1402,7 @@
     }
 
     function handleFormChange(changedKey) {
-      const raw = readFormValues();
+      const raw = readFormValues(changedKey);
       const next = sanitizeInputs(raw);
 
       // Dynamische Alters-Untergrenzen für Renten- und Endalter direkt angleichen
@@ -1285,7 +1420,8 @@
         }
       }
 
-      state = next;
+      // Falls sich Alters-Constraints verschoben haben, abgeleitete Werte neu berechnen
+      state = sanitizeInputs(next);
       updateDynamicAgeConstraints(state);
 
       // Live-Sync für automatisch abgeleiteten Soli-Slider bei Brutto-/Kinder-/Bundesland-Änderung
@@ -1296,6 +1432,17 @@
         if (soliRange) {
           soliRange.value = String(state.soliHeute);
           updateRangeTrack(soliRange);
+        }
+      }
+
+      // Live-Sync für dynamische Vorabpauschale bei Rendite-/TER-/Laufzeit-Änderung
+      if (state.steuerDragAuto) {
+        const dragInput = document.getElementById('steuerDrag');
+        const dragRange = document.getElementById('steuerDrag_range');
+        if (dragInput) dragInput.value = String(state.steuerDrag);
+        if (dragRange) {
+          dragRange.value = String(state.steuerDrag);
+          updateRangeTrack(dragRange);
         }
       }
 
@@ -1344,7 +1491,7 @@
       updateDynamicAgeConstraints(s);
 
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'soliAuto' || key === 'kirchensteuerHeute') continue;
+        if (key === 'soliAuto' || key === 'steuerDragAuto' || key === 'kirchensteuerHeute') continue;
         if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const radio = form.querySelector(`input[name="${key}"][value="${s[key]}"]`);
           if (radio) radio.checked = true;
@@ -1396,7 +1543,7 @@
     }
 
     function renderSidebarSummaries(res) {
-      const { inputs: p, horizon, foerderung, soliEstimate } = res;
+      const { inputs: p, horizon, foerderung, soliEstimate, vorabpauschaleEstimate } = res;
       setText(
         'sidebar-horizon-meta',
         `Ansparphase: ${horizon.ansparJahre} J. · Entnahme: ${horizon.entnahmeJahre} J.`
@@ -1431,6 +1578,30 @@
         } else {
           soliHintEl.classList.add('soli-zone-voll');
           soliHintEl.textContent = `Vollzone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → volle 5,5 % (ca. ${fmtEur(soliEstimate.soliEuro)}/J.)`;
+        }
+      }
+
+      // Vorabpauschale-Auto-Status (thesaurierender ETF)
+      const dragBadgeEl = document.getElementById('steuerdrag-mode-badge');
+      const dragHintTextEl = document.getElementById('steuerdrag-hint-text');
+      const dragAutoBtn = document.getElementById('btn-steuerdrag-auto');
+      if (vorabpauschaleEstimate) {
+        if (dragBadgeEl) {
+          dragBadgeEl.textContent = p.steuerDragAuto ? 'Auto' : 'Manuell';
+          dragBadgeEl.classList.toggle('badge-auto-active', p.steuerDragAuto);
+        }
+        if (dragHintTextEl) {
+          if (p.steuerDragAuto) {
+            dragHintTextEl.textContent =
+              vorabpauschaleEstimate.eqDragPct > 0
+                ? `Thesaurierend (Basiszins ${pct2Formatter.format(vorabpauschaleEstimate.basiszins)} %): ~${pct2Formatter.format(vorabpauschaleEstimate.annualPrepayPct)} %/J. Vorauszahlung (angerechnet) → ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} %/J. Zinseszins-Drag.`
+                : `Thesaurierend: Bei ${pct1Formatter.format(p.renditeAnspar)} % Rendite fällt keine Vorabpauschale an.`;
+          } else {
+            dragHintTextEl.textContent = `Manuell gesetzt (dynamischer Richtwert: ${pct2Formatter.format(vorabpauschaleEstimate.eqDragPct)} % p.a.).`;
+          }
+        }
+        if (dragAutoBtn) {
+          dragAutoBtn.hidden = p.steuerDragAuto;
         }
       }
 
@@ -2079,11 +2250,13 @@
 
   // Export für automatisierte Tests (Node.js) und globale Debugging-Inspektion
   const api = {
+    BASISZINS_2026,
     BUNDESLAENDER,
     DEFAULTS,
     calcESt2026,
     getKirchensteuerRate,
     estimateGermanSoli2026,
+    estimateVorabpauschaleDrag,
     sanitizeInputs,
     toRealRate,
     futureValueMonthly,

@@ -708,6 +708,42 @@ input[type="range"]:disabled::-moz-range-thumb {
   color: var(--negative-text);
 }
 
+.statutory-badge.badge-auto-active {
+  background: var(--av-soft);
+  border-color: transparent;
+  color: var(--av-text);
+}
+
+.field-hint-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.inline-reset-btn {
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 0.12rem 0.42rem;
+  font-family: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.inline-reset-btn:hover {
+  background: var(--av-soft);
+  border-color: var(--accent);
+}
+
+.inline-reset-btn[hidden] {
+  display: none;
+}
+
 /* Info-Zeichen & schwebendes Erklärungs-Popover */
 .label-with-info {
   display: inline-flex;
