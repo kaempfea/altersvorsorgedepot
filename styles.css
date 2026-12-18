@@ -685,6 +685,29 @@ input[type="range"]:disabled::-moz-range-thumb {
   flex-shrink: 0;
 }
 
+.soli-status-hint {
+  padding: 0.32rem 0.55rem;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border-left: 2.5px solid var(--border-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.soli-status-hint.soli-zone-null {
+  border-left-color: var(--av-color);
+  color: var(--av-text);
+}
+
+.soli-status-hint.soli-zone-milderung {
+  border-left-color: #d97706;
+  color: var(--text-secondary);
+}
+
+.soli-status-hint.soli-zone-voll {
+  border-left-color: var(--tax-color);
+  color: var(--negative-text);
+}
+
 /* Info-Zeichen & schwebendes Erklärungs-Popover */
 .label-with-info {
   display: inline-flex;

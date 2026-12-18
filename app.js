@@ -17,6 +17,25 @@
   const STORAGE_KEY = 'av_depot_rechner_state_v1';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
 
+  const BUNDESLAENDER = Object.freeze({
+    BW: { name: 'Baden-Württemberg', kist: 8, pvExtra: 0 },
+    BY: { name: 'Bayern', kist: 8, pvExtra: 0 },
+    BE: { name: 'Berlin', kist: 9, pvExtra: 0 },
+    BB: { name: 'Brandenburg', kist: 9, pvExtra: 0 },
+    HB: { name: 'Bremen', kist: 9, pvExtra: 0 },
+    HH: { name: 'Hamburg', kist: 9, pvExtra: 0 },
+    HE: { name: 'Hessen', kist: 9, pvExtra: 0 },
+    MV: { name: 'Mecklenburg-Vorpommern', kist: 9, pvExtra: 0 },
+    NI: { name: 'Niedersachsen', kist: 9, pvExtra: 0 },
+    NW: { name: 'Nordrhein-Westfalen', kist: 9, pvExtra: 0 },
+    RP: { name: 'Rheinland-Pfalz', kist: 9, pvExtra: 0 },
+    SL: { name: 'Saarland', kist: 9, pvExtra: 0 },
+    SN: { name: 'Sachsen', kist: 9, pvExtra: 0.005 },
+    ST: { name: 'Sachsen-Anhalt', kist: 9, pvExtra: 0 },
+    SH: { name: 'Schleswig-Holstein', kist: 9, pvExtra: 0 },
+    TH: { name: 'Thüringen', kist: 9, pvExtra: 0 },
+  });
+
   const DEFAULTS = Object.freeze({
     // A. Persönlich & Zeitraum
     aktuellesAlter: 31,
@@ -27,7 +46,11 @@
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: 100000,
     grenzsteuerHeute: 42,
+    bundesland: 'NW',
+    veranlagung: 'einzel', // 'einzel' | 'zusammen'
+    kirchensteuerPflicht: false,
     kirchensteuerHeute: 0,
+    soliAuto: true,
     soliHeute: 0,
 
     // C. Altersvorsorgedepot (AV-Depot ab 2027)
@@ -109,6 +132,102 @@
     return Number.isFinite(parsed) ? parsed : fallback;
   }
 
+  function parseBooleanFlag(value, fallback) {
+    if (value === undefined || value === null) return fallback;
+    return value === true || value === 'true' || value === '1';
+  }
+
+  /**
+   * Tarifliche Einkommensteuer nach § 32a EStG (Tarif 2026).
+   */
+  function calcESt2026(zve) {
+    const x = Math.floor(Math.max(0, zve));
+    if (x <= 12348) return 0;
+    if (x <= 17799) {
+      const y = (x - 12348) / 10000;
+      return Math.floor((914.51 * y + 1400) * y);
+    }
+    if (x <= 69878) {
+      const z = (x - 17799) / 10000;
+      return Math.floor((173.10 * z + 2397) * z + 1034.87);
+    }
+    if (x <= 277825) {
+      return Math.floor(0.42 * x - 11135.63);
+    }
+    return Math.floor(0.45 * x - 19470.38);
+  }
+
+  /**
+   * Automatischer Kirchensteuersatz nach Bundesland (8 % BY/BW, 9 % übrige Länder).
+   */
+  function getKirchensteuerRate(bundesland, kirchensteuerPflicht) {
+    if (!kirchensteuerPflicht) return 0;
+    const bl = BUNDESLAENDER[bundesland] || BUNDESLAENDER.NW;
+    return bl.kist;
+  }
+
+  /**
+   * Schätzt den Solidaritätszuschlag nach §§ 3, 4 SolzG (2026/2027) aus Bruttojahresgehalt,
+   * Kinderzahl, Veranlagungsart und Bundesland (PV-Besonderheit Sachsen).
+   * Hinweis: Der Soli selbst ist bundeseinheitlich.
+   */
+  function estimateGermanSoli2026({
+    bruttoGehalt = 100000,
+    anzahlKinder = 0,
+    bundesland = 'NW',
+    veranlagung = 'einzel',
+  } = {}) {
+    const brutto = Math.max(0, Number(bruttoGehalt) || 0);
+    const kinder = Math.max(0, Math.round(Number(anzahlKinder) || 0));
+    const bl = BUNDESLAENDER[bundesland] || BUNDESLAENDER.NW;
+    const isSplitting = veranlagung === 'zusammen';
+
+    // Typische absetzbare Arbeitnehmer-Vorsorgeaufwendungen (Rechengrößen 2026)
+    const rv = Math.min(brutto, 101400) * 0.093;
+    const kvBasis = Math.min(brutto, 69750) * (0.073 * 0.96 + 0.0145);
+    let pvRate = 0.018 + bl.pvExtra;
+    if (kinder === 0) pvRate += 0.006;
+    else if (kinder >= 2) pvRate -= Math.min(4, kinder - 1) * 0.0025;
+    const pv = Math.min(brutto, 69750) * pvRate;
+
+    const pauschalen = isSplitting ? 1230 + 72 : 1230 + 36;
+    const zve = Math.max(0, brutto - rv - kvBasis - pv - pauschalen);
+
+    // Kinderfreibetrag mindert die Soli-Bemessungsgrundlage (§ 3 Abs. 2 SolzG)
+    const kinderFreibetrag = isSplitting ? 9756 : 4878;
+    const zveSoli = Math.max(0, zve - kinder * kinderFreibetrag);
+
+    const estSoli = isSplitting ? 2 * calcESt2026(zveSoli / 2) : calcESt2026(zveSoli);
+    const freigrenze = isSplitting ? 40700 : 20350;
+
+    let zone = 'null';
+    let soliEuro = 0;
+    let soliPct = 0;
+
+    if (estSoli > freigrenze) {
+      const mild = (estSoli - freigrenze) * 0.119;
+      const full = estSoli * 0.055;
+      if (mild < full) {
+        zone = 'milderung';
+        soliEuro = mild;
+        soliPct = Math.round(((soliEuro / estSoli) * 100) * 100) / 100;
+      } else {
+        zone = 'voll';
+        soliEuro = full;
+        soliPct = 5.5;
+      }
+    }
+
+    return {
+      zve: Math.round(zve),
+      estSoli,
+      freigrenze,
+      zone,
+      soliEuro: Math.round(soliEuro),
+      soliPct,
+    };
+  }
+
   /**
    * Bereinigt und validiert alle Eingabeparameter inklusive Alters-Konsistenz.
    */
@@ -134,12 +253,29 @@
       out.endAlter = out.rentenAlter + 1;
     }
 
-    // Kirchensteuer & Soli auf zulässige Stufen bzw. sinnvolle Werte
-    if (raw.guenstigerpruefungAktiv !== undefined) {
-      out.guenstigerpruefungAktiv =
-        raw.guenstigerpruefungAktiv === true ||
-        raw.guenstigerpruefungAktiv === 'true' ||
-        raw.guenstigerpruefungAktiv === '1';
+    out.bundesland = BUNDESLAENDER[raw.bundesland] ? raw.bundesland : DEFAULTS.bundesland;
+    out.veranlagung = raw.veranlagung === 'zusammen' ? 'zusammen' : 'einzel';
+
+    out.guenstigerpruefungAktiv = parseBooleanFlag(
+      raw.guenstigerpruefungAktiv,
+      DEFAULTS.guenstigerpruefungAktiv
+    );
+
+    // Rückwärtskompatibilität für alte Links mit kirchensteuerHeute=8/9
+    if (raw.kirchensteuerPflicht !== undefined) {
+      out.kirchensteuerPflicht = parseBooleanFlag(raw.kirchensteuerPflicht, false);
+    } else if (raw.kirchensteuerHeute !== undefined && toFiniteNumber(raw.kirchensteuerHeute, 0) > 0) {
+      out.kirchensteuerPflicht = true;
+      if (!raw.bundesland && toFiniteNumber(raw.kirchensteuerHeute, 0) === 8) {
+        out.bundesland = 'BY';
+      }
+    }
+    out.kirchensteuerHeute = getKirchensteuerRate(out.bundesland, out.kirchensteuerPflicht);
+
+    out.soliAuto = parseBooleanFlag(raw.soliAuto, DEFAULTS.soliAuto);
+    if (out.soliAuto) {
+      const soliInfo = estimateGermanSoli2026(out);
+      out.soliHeute = soliInfo.soliPct;
     }
 
     out.vergleichsmodus = raw.vergleichsmodus === 'brutto' ? 'brutto' : 'netto';
@@ -382,8 +518,11 @@
       }
     }
 
+    const soliEstimate = estimateGermanSoli2026(p);
+
     return {
       inputs: p,
+      soliEstimate,
       horizon: {
         ansparJahre,
         ansparMonate,
@@ -502,6 +641,8 @@
   function encodeStateToQuery(state) {
     const params = new URLSearchParams();
     for (const key of Object.keys(DEFAULTS)) {
+      if (key === 'kirchensteuerHeute') continue;
+      if (key === 'soliHeute' && state.soliAuto) continue;
       if (state[key] !== DEFAULTS[key]) {
         params.set(key, String(state[key]));
       }
@@ -523,7 +664,7 @@
   }
 
   function loadInitialState() {
-    if (typeof window === 'undefined') return { ...DEFAULTS };
+    if (typeof window === 'undefined') return sanitizeInputs(DEFAULTS);
 
     const fromQuery = decodeStateFromQuery(window.location.search);
     if (fromQuery) {
@@ -539,7 +680,7 @@
       // localStorage ggf. im privaten Modus deaktiviert
     }
 
-    return { ...DEFAULTS };
+    return sanitizeInputs(DEFAULTS);
   }
 
   function persistState(state) {
@@ -596,20 +737,31 @@
     // B. Einkommen & Steuern (Heute)
     bruttoGehalt: {
       title: 'Bruttojahresgehalt',
-      text: 'Orientierungswert für dein heutiges Einkommensniveau zur Einordnung des persönlichen Grenzsteuersatzes (z. B. Spitzensteuersatz 42 % ab ca. 68.480 € zu versteuerndem Jahreseinkommen).',
+      text: 'Dein jährliches Bruttoeinkommen dient zur automatischen Berechnung des Solidaritätszuschlags (über geschätztes zvE nach Sozialabgaben 2026) und zur Orientierung für deinen Grenzsteuersatz.',
     },
     grenzsteuerHeute: {
       title: 'Persönlicher Grenzsteuersatz heute',
       text: 'Einkommensteuersatz auf deinen jeweils letzten verdienten Euro. Je höher dieser Satz heute liegt, desto höher fällt die zusätzliche Steuererstattung über die Günstigerprüfung beim AV-Depot aus.',
     },
-    kirchensteuerHeute: {
-      title: 'Kirchensteuer heute',
-      text: 'Zuschlag auf die Einkommensteuer (8 % in Bayern und Baden-Württemberg, 9 % in allen anderen Bundesländern, 0 % ohne Kirchenmitgliedschaft). Erhöht den steuerlichen Vorteil beim Sonderausgabenabzug.',
+    bundesland: {
+      title: 'Bundesland',
+      badge: 'KiSt & PV Sachsen',
+      text: 'Bestimmt den gesetzlichen Kirchensteuersatz (8 % in Bayern und Baden-Württemberg, 9 % in den übrigen 14 Bundesländern) sowie in Sachsen den leicht höheren Arbeitnehmer-Anteil zur Pflegeversicherung (+0,5 %-Pkt.). Der Solidaritätszuschlag selbst ist bundeseinheitlich.',
+    },
+    veranlagung: {
+      title: 'Veranlagungsart',
+      badge: 'Soli-Freigrenze',
+      text: 'Einzelveranlagung (Grundtabelle, Soli-Freigrenze 20.350 € ESt) oder Zusammenveranlagung für Ehepaare (Splittingtabelle, doppelte Soli-Freigrenze 40.700 € ESt und voller Kinderfreibetrag).',
+    },
+    kirchensteuerPflicht: {
+      title: 'Kirchensteuerpflichtig',
+      badge: 'Auto nach Bundesland',
+      text: 'Wenn aktiv, wird automatisch der gesetzliche Kirchensteuersatz deines Bundeslandes angewendet (8 % in BY/BW, 9 % in allen anderen Ländern). Erhöht die steuerliche Entlastung beim Sonderausgabenabzug.',
     },
     soliHeute: {
-      title: 'Solidaritätszuschlag heute',
-      badge: '5,5 % ab Freigrenze',
-      text: 'Zuschlag von 5,5 % auf die Einkommensteuer. Seit 2021 zahlen rund 90 % der Steuerpflichtigen aufgrund der hohen Freigrenze keinen Soli mehr (0 %). Nur bei sehr hohen Einkommen aktivieren.',
+      title: 'Solidaritätszuschlag heute (automatisch)',
+      badge: '§§ 3, 4 SolzG 2026/27',
+      text: 'Wird automatisch bundeseinheitlich aus Bruttojahresgehalt, Kinderzahl und Veranlagungsart ermittelt: 0 % bis zur Freigrenze (20.350 € ESt bzw. 40.700 € bei Splitting), gleitender Anstieg in der Milderungszone und volle 5,5 % darüber. Über „Gesetzliche entsperren“ bei Bedarf manuell anpassbar.',
     },
 
     // C. Altersvorsorgedepot (AV-Depot ab 2027)
@@ -745,7 +897,8 @@
     let toastTimer = null;
 
     // Prüfen, ob gesetzliche Werte per URL/Speicher gezielt abweichen (dann entsperrt starten)
-    let statutoryLocked = !STATUTORY_KEYS.some((key) => state[key] !== DEFAULTS[key]);
+    let statutoryLocked =
+      state.soliAuto && !STATUTORY_KEYS.some((key) => state[key] !== DEFAULTS[key]);
 
     // Theme initialisieren
     initTheme();
@@ -807,16 +960,18 @@
     if (toggleStatutoryBtn) {
       toggleStatutoryBtn.addEventListener('click', () => {
         statutoryLocked = !statutoryLocked;
+        state.soliAuto = statutoryLocked;
         if (statutoryLocked) {
-          // Beim erneuten Sperren gesetzliche Standardwerte wiederherstellen
+          // Beim erneuten Sperren gesetzliche Standardwerte & Auto-Soli wiederherstellen
           STATUTORY_KEYS.forEach((key) => {
             state[key] = DEFAULTS[key];
           });
-          syncStateToForm(state);
-          persistState(state);
-          render(calculateScenario(state));
+          state = sanitizeInputs(state);
         }
         applyStatutoryLock(statutoryLocked, true);
+        syncStateToForm(state);
+        persistState(state);
+        render(calculateScenario(state));
       });
     }
 
@@ -870,7 +1025,7 @@
     const resetBtn = document.getElementById('btn-reset');
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
-        state = { ...DEFAULTS };
+        state = sanitizeInputs(DEFAULTS);
         statutoryLocked = true;
         applyStatutoryLock(true, false);
         try {
@@ -1094,12 +1249,13 @@
     }
 
     function readFormValues() {
-      const raw = {};
+      const raw = { soliAuto: statutoryLocked };
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'vergleichsmodus' || key === 'kaufkraftModus') {
+        if (key === 'soliAuto' || key === 'kirchensteuerHeute') continue;
+        if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const checked = form.querySelector(`input[name="${key}"]:checked`);
           raw[key] = checked ? checked.value : DEFAULTS[key];
-        } else if (key === 'guenstigerpruefungAktiv') {
+        } else if (key === 'guenstigerpruefungAktiv' || key === 'kirchensteuerPflicht') {
           const el = document.getElementById(key);
           raw[key] = el ? el.checked : DEFAULTS[key];
         } else {
@@ -1131,6 +1287,18 @@
 
       state = next;
       updateDynamicAgeConstraints(state);
+
+      // Live-Sync für automatisch abgeleiteten Soli-Slider bei Brutto-/Kinder-/Bundesland-Änderung
+      if (state.soliAuto) {
+        const soliInput = document.getElementById('soliHeute');
+        const soliRange = document.getElementById('soliHeute_range');
+        if (soliInput) soliInput.value = String(state.soliHeute);
+        if (soliRange) {
+          soliRange.value = String(state.soliHeute);
+          updateRangeTrack(soliRange);
+        }
+      }
+
       persistState(state);
       render(calculateScenario(state));
     }
@@ -1176,10 +1344,11 @@
       updateDynamicAgeConstraints(s);
 
       for (const key of Object.keys(DEFAULTS)) {
-        if (key === 'vergleichsmodus' || key === 'kaufkraftModus') {
+        if (key === 'soliAuto' || key === 'kirchensteuerHeute') continue;
+        if (key === 'vergleichsmodus' || key === 'kaufkraftModus' || key === 'veranlagung') {
           const radio = form.querySelector(`input[name="${key}"][value="${s[key]}"]`);
           if (radio) radio.checked = true;
-        } else if (key === 'guenstigerpruefungAktiv') {
+        } else if (key === 'guenstigerpruefungAktiv' || key === 'kirchensteuerPflicht') {
           const el = document.getElementById(key);
           if (el) el.checked = Boolean(s[key]);
         } else {
@@ -1227,13 +1396,44 @@
     }
 
     function renderSidebarSummaries(res) {
-      const { inputs: p, horizon, foerderung } = res;
+      const { inputs: p, horizon, foerderung, soliEstimate } = res;
       setText(
         'sidebar-horizon-meta',
         `Ansparphase: ${horizon.ansparJahre} J. · Entnahme: ${horizon.entnahmeJahre} J.`
       );
       setText('summary-group-a', `${p.aktuellesAlter} → ${p.rentenAlter} → ${p.endAlter} J.`);
-      setText('summary-group-b', `${pct1Formatter.format(p.grenzsteuerHeute)} % GSt.`);
+
+      const soliShort =
+        p.soliHeute > 0 ? `Soli ${pct1Formatter.format(p.soliHeute)} %` : 'kein Soli';
+      setText('summary-group-b', `${pct1Formatter.format(p.grenzsteuerHeute)} % · ${soliShort}`);
+
+      // Kirchensteuer-Status nach Bundesland
+      const bl = BUNDESLAENDER[p.bundesland] || BUNDESLAENDER.NW;
+      setText(
+        'kirchensteuer-hint',
+        p.kirchensteuerPflicht
+          ? `Aktiv: ${p.kirchensteuerHeute} % (${bl.name})`
+          : `Aus: 0 % (${bl.name}: ${bl.kist} % falls kirchensteuerpflichtig)`
+      );
+
+      // Soli-Auto-Statuszeile
+      const soliHintEl = document.getElementById('soli-status-hint');
+      if (soliHintEl && soliEstimate) {
+        soliHintEl.classList.remove('soli-zone-null', 'soli-zone-milderung', 'soli-zone-voll');
+        if (!p.soliAuto) {
+          soliHintEl.textContent = `Manuell überschrieben (Auto-Richtwert: ${pct1Formatter.format(soliEstimate.soliPct)} %)`;
+        } else if (soliEstimate.zone === 'null') {
+          soliHintEl.classList.add('soli-zone-null');
+          soliHintEl.textContent = `Kein Soli: gesch. ESt ${fmtEur(soliEstimate.estSoli)} ≤ ${fmtEur(soliEstimate.freigrenze)} Freigrenze`;
+        } else if (soliEstimate.zone === 'milderung') {
+          soliHintEl.classList.add('soli-zone-milderung');
+          soliHintEl.textContent = `Milderungszone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → ca. ${fmtEur(soliEstimate.soliEuro)}/J. Soli`;
+        } else {
+          soliHintEl.classList.add('soli-zone-voll');
+          soliHintEl.textContent = `Vollzone: gesch. ESt ${fmtEur(soliEstimate.estSoli)} → volle 5,5 % (ca. ${fmtEur(soliEstimate.soliEuro)}/J.)`;
+        }
+      }
+
       setText(
         'summary-group-c',
         `${fmtEur(p.eigenbeitragMonat)}/M. · ${fmtEur(foerderung.zulageGesamt)} Zul.`
@@ -1873,7 +2073,11 @@
 
   // Export für automatisierte Tests (Node.js) und globale Debugging-Inspektion
   const api = {
+    BUNDESLAENDER,
     DEFAULTS,
+    calcESt2026,
+    getKirchensteuerRate,
+    estimateGermanSoli2026,
     sanitizeInputs,
     toRealRate,
     futureValueMonthly,

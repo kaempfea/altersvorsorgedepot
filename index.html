@@ -155,13 +155,13 @@
         </details>
 
         <!-- B. Einkommen & Steuern (Heute) -->
-        <details class="accordion" data-group="B">
+        <details class="accordion" open data-group="B">
           <summary class="accordion-header">
             <span class="accordion-title">
               <span class="group-tag">B</span>
               Einkommen &amp; Steuern (Heute)
             </span>
-            <span class="accordion-summary" id="summary-group-b">42,0 % GSt.</span>
+            <span class="accordion-summary" id="summary-group-b">42,0 % · Soli 1,5 %</span>
           </summary>
           <div class="accordion-body">
             <div class="field">
@@ -192,29 +192,72 @@
               <input type="range" id="grenzsteuerHeute_range" data-sync="grenzsteuerHeute" min="0" max="45" step="0.5" value="42" aria-label="Grenzsteuersatz heute Slider">
             </div>
 
-            <div class="field-row-2">
-              <div class="field">
-                <div class="label-with-info">
-                  <label for="kirchensteuerHeute">Kirchensteuer heute</label>
-                  <button type="button" class="info-btn" data-info="kirchensteuerHeute" aria-label="Erklärung: Kirchensteuer heute">i</button>
-                </div>
-                <select id="kirchensteuerHeute" name="kirchensteuerHeute">
-                  <option value="0" selected>0 % (keine)</option>
-                  <option value="8">8 % (BY / BW)</option>
-                  <option value="9">9 % (übrige BL)</option>
-                </select>
+            <div class="field">
+              <div class="label-with-info">
+                <label for="bundesland">Bundesland</label>
+                <button type="button" class="info-btn" data-info="bundesland" aria-label="Erklärung: Bundesland">i</button>
               </div>
+              <select id="bundesland" name="bundesland">
+                <option value="BW">Baden-Württemberg (8 % KiSt)</option>
+                <option value="BY">Bayern (8 % KiSt)</option>
+                <option value="BE">Berlin (9 % KiSt)</option>
+                <option value="BB">Brandenburg (9 % KiSt)</option>
+                <option value="HB">Bremen (9 % KiSt)</option>
+                <option value="HH">Hamburg (9 % KiSt)</option>
+                <option value="HE">Hessen (9 % KiSt)</option>
+                <option value="MV">Mecklenburg-Vorpommern (9 % KiSt)</option>
+                <option value="NI">Niedersachsen (9 % KiSt)</option>
+                <option value="NW" selected>Nordrhein-Westfalen (9 % KiSt)</option>
+                <option value="RP">Rheinland-Pfalz (9 % KiSt)</option>
+                <option value="SL">Saarland (9 % KiSt)</option>
+                <option value="SN">Sachsen (9 % KiSt · PV +0,5 %)</option>
+                <option value="ST">Sachsen-Anhalt (9 % KiSt)</option>
+                <option value="SH">Schleswig-Holstein (9 % KiSt)</option>
+                <option value="TH">Thüringen (9 % KiSt)</option>
+              </select>
+            </div>
 
-              <div class="field">
+            <div class="field">
+              <div class="label-with-info">
+                <span class="field-label-block">Veranlagungsart</span>
+                <button type="button" class="info-btn" data-info="veranlagung" aria-label="Erklärung: Veranlagungsart">i</button>
+              </div>
+              <div class="segmented" role="radiogroup" aria-label="Veranlagungsart">
+                <input type="radio" id="veranlagung-einzel" name="veranlagung" value="einzel" checked>
+                <label for="veranlagung-einzel">Einzelveranlagung</label>
+                <input type="radio" id="veranlagung-zusammen" name="veranlagung" value="zusammen">
+                <label for="veranlagung-zusammen">Zusammen (Splitting)</label>
+              </div>
+            </div>
+
+            <div class="field field-toggle">
+              <div class="toggle-copy">
+                <div class="label-with-info">
+                  <label for="kirchensteuerPflicht">Kirchensteuerpflichtig</label>
+                  <button type="button" class="info-btn" data-info="kirchensteuerPflicht" aria-label="Erklärung: Kirchensteuerpflichtig">i</button>
+                </div>
+                <span class="field-hint" id="kirchensteuer-hint">Aus: 0 % (Nordrhein-Westfalen: 9 % falls kirchensteuerpflichtig)</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="kirchensteuerPflicht" name="kirchensteuerPflicht">
+                <span class="switch-track"></span>
+              </label>
+            </div>
+
+            <div class="field field-statutory is-locked" data-statutory="true">
+              <div class="field-top">
                 <div class="label-with-info">
                   <label for="soliHeute">Solidaritätszuschlag</label>
+                  <span class="statutory-badge">Auto</span>
                   <button type="button" class="info-btn" data-info="soliHeute" aria-label="Erklärung: Solidaritätszuschlag">i</button>
                 </div>
-                <select id="soliHeute" name="soliHeute">
-                  <option value="0" selected>0 % (unter Freigrenze)</option>
-                  <option value="5.5">5,5 % (aktiv)</option>
-                </select>
+                <div class="number-wrap">
+                  <input type="number" id="soliHeute" name="soliHeute" min="0" max="5.5" step="0.1" value="1.48" disabled>
+                  <span class="unit">%</span>
+                </div>
               </div>
+              <input type="range" id="soliHeute_range" data-sync="soliHeute" min="0" max="5.5" step="0.1" value="1.48" aria-label="Solidaritätszuschlag Slider" disabled>
+              <p class="field-hint soli-status-hint soli-zone-milderung" id="soli-status-hint">Milderungszone: gesch. ESt 23.245 € → ca. 345 €/J. Soli</p>
             </div>
           </div>
         </details>
