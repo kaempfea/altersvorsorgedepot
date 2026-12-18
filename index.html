@@ -354,11 +354,12 @@
                   <button type="button" class="info-btn" data-info="kostenAv" aria-label="Erklärung: Laufende Kosten AV-Depot">i</button>
                 </div>
                 <div class="number-wrap">
-                  <input type="number" id="kostenAv" name="kostenAv" min="0" max="2.5" step="0.05" value="0.00">
+                  <input type="number" id="kostenAv" name="kostenAv" min="0" max="2.5" step="0.01" value="0.20">
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="kostenAv_range" data-sync="kostenAv" min="0" max="2.5" step="0.05" value="0.00" aria-label="Kosten AV-Depot Slider">
+              <input type="range" id="kostenAv_range" data-sync="kostenAv" min="0" max="2.5" step="0.01" value="0.20" aria-label="Kosten AV-Depot Slider">
+              <p class="field-hint">Standard: 0,20 % p.a. (iShares Core MSCI World)</p>
             </div>
 
             <div class="field">
@@ -407,11 +408,12 @@
                   <button type="button" class="info-btn" data-info="kostenEtf" aria-label="Erklärung: Laufende ETF-Kosten">i</button>
                 </div>
                 <div class="number-wrap">
-                  <input type="number" id="kostenEtf" name="kostenEtf" min="0" max="2.5" step="0.05" value="0.00">
+                  <input type="number" id="kostenEtf" name="kostenEtf" min="0" max="2.5" step="0.01" value="0.20">
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="kostenEtf_range" data-sync="kostenEtf" min="0" max="2.5" step="0.05" value="0.00" aria-label="ETF Kosten Slider">
+              <input type="range" id="kostenEtf_range" data-sync="kostenEtf" min="0" max="2.5" step="0.01" value="0.20" aria-label="ETF Kosten Slider">
+              <p class="field-hint">Standard: 0,20 % p.a. (iShares Core MSCI World)</p>
             </div>
 
             <div class="field field-statutory is-locked" data-statutory="true">

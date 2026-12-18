@@ -14,7 +14,7 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v1';
+  const STORAGE_KEY = 'av_depot_rechner_state_v2';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
 
   const BUNDESLAENDER = Object.freeze({
@@ -59,12 +59,12 @@
     zulageStufe2: 25,
     kinderzulageProKind: 300,
     guenstigerpruefungAktiv: true,
-    kostenAv: 0.0,
+    kostenAv: 0.2,
     einmalentnahmeProzent: 0,
 
     // D. Privates ETF-Depot (Vergleichsszenario)
     vergleichsmodus: 'netto', // 'netto' | 'brutto'
-    kostenEtf: 0.0,
+    kostenEtf: 0.2,
     abgeltungsteuer: 26.375,
     teilfreistellung: 30,
     steuerDrag: 0.0,
@@ -790,8 +790,8 @@
       text: 'Das Finanzamt prüft automatisch, ob der Sonderausgabenabzug (bis 1.800 € Eigenbeitrag + Zulagen) steuerlich günstiger ist als die Zulage allein. Die Differenz wird dir per Steuererklärung erstattet und reduziert deinen effektiven Netto-Einsatz.',
     },
     kostenAv: {
-      title: 'Laufende Depot- & ETF-Kosten (TER)',
-      text: 'Jährliche Produkt-, ETF- und Depotführungsgebühren im Altersvorsorgedepot. Sie werden direkt von der jährlichen Bruttorendite in Anspar- und Auszahlungsphase abgezogen.',
+      title: 'Depot- & ETF-Kosten (TER)',
+      text: 'Jährliche ETF- und eventuelle Depotführungsgebühren im Altersvorsorgedepot. Voreingestellt sind 0,20 % p.a. (TER des gängigsten MSCI-World-ETFs: iShares Core MSCI World, ISIN IE00B4L5Y983) — frei anpassbar, z. B. bei günstigeren ETFs (0,06 %–0,12 %) oder zusätzlichen Depotgebühren.',
     },
     einmalentnahmeProzent: {
       title: 'Einmalentnahme bei Renteneintritt',
@@ -806,7 +806,7 @@
     },
     kostenEtf: {
       title: 'Laufende Kosten ETF-Depot (TER)',
-      text: 'Jährliche Fonds- und Depotkosten des privaten ETFs (für globale Aktien-ETFs typischerweise ca. 0,10 %–0,25 % p.a.). Mindert die jährliche Nettorendite.',
+      text: 'Jährliche Gesamtkostenquote des privaten ETFs. Voreingestellt sind 0,20 % p.a. (iShares Core MSCI World, ISIN IE00B4L5Y983) — flexibel veränderbar, z. B. 0,12 % (Xtrackers/SPDR) oder 0,06 % (Amundi/UBS).',
     },
     abgeltungsteuer: {
       title: 'Abgeltungsteuer inkl. Soli',
