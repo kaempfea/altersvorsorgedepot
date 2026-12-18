@@ -1349,6 +1349,13 @@
       });
     }
 
+    // Auf Smartphones/Tablets standardmäßig kompakt starten (nur Gruppe C geöffnet)
+    if (window.matchMedia && window.matchMedia('(max-width: 1100px)').matches) {
+      form.querySelectorAll('details.accordion').forEach((el) => {
+        el.open = el.dataset.group === 'C';
+      });
+    }
+
     // Alle Akkordeons öffnen/schließen
     const toggleAccordionsBtn = document.getElementById('btn-toggle-accordions');
     if (toggleAccordionsBtn) {
@@ -1369,6 +1376,39 @@
       form.querySelectorAll('details.accordion').forEach((el) => {
         el.addEventListener('toggle', updateToggleLabel);
       });
+    }
+
+    // Mobile Sticky-Bar: Schnell-Sprung zwischen Ergebnis-Dashboard und Stellschrauben
+    const mobileJumpBtn = document.getElementById('btn-mobile-jump');
+    const mobileJumpLabel = document.getElementById('mobile-jump-label');
+    const sidebarEl = document.getElementById('sidebar');
+    const dashboardEl = document.getElementById('dashboard');
+    if (mobileJumpBtn && mobileJumpLabel && sidebarEl && dashboardEl) {
+      let inSidebar = false;
+
+      const updateJumpState = () => {
+        if (!window.matchMedia || !window.matchMedia('(max-width: 1100px)').matches) return;
+        const rect = sidebarEl.getBoundingClientRect();
+        const nextInSidebar = rect.top <= window.innerHeight * 0.45;
+        if (nextInSidebar !== inSidebar) {
+          inSidebar = nextInSidebar;
+          mobileJumpBtn.classList.toggle('is-in-sidebar', inSidebar);
+          mobileJumpLabel.textContent = inSidebar ? '↑ Ergebnis' : 'Stellschrauben ↓';
+          mobileJumpBtn.setAttribute(
+            'aria-label',
+            inSidebar ? 'Nach oben zum Ergebnis springen' : 'Zu den Stellschrauben springen'
+          );
+        }
+      };
+
+      mobileJumpBtn.addEventListener('click', () => {
+        const target = inSidebar ? dashboardEl : sidebarEl;
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      window.addEventListener('scroll', updateJumpState, { passive: true });
+      window.addEventListener('resize', updateJumpState, { passive: true });
+      updateJumpState();
     }
 
     // Button: Szenario-Link kopieren
@@ -1580,6 +1620,15 @@
           }
         });
       });
+
+      const closeBtn = document.getElementById('info-popover-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          closePopover();
+        });
+      }
 
       popover.addEventListener('mouseenter', () => clearTimeout(hideTimer));
       popover.addEventListener('mouseleave', scheduleClose);
@@ -1818,9 +1867,34 @@
       renderSidebarSummaries(res);
       renderStatusBar(res);
       renderKpis(res);
+      renderMobileStickyBar(res);
       renderRetirementInfo(res);
       renderDetailTable(res);
       renderCharts(res);
+    }
+
+    function renderMobileStickyBar(res) {
+      const { inputs: p, av, etf, comparison } = res;
+      setText('mobile-av-netto', fmtEur(av.nettoEndkapital));
+      setText('mobile-etf-netto', fmtEur(etf.nettoEndkapital));
+      setText('mobile-mode-label', p.kaufkraftModus === 'real' ? 'Real' : 'Nominal');
+
+      const badge = document.getElementById('mobile-diff-badge');
+      if (badge) {
+        const diff = comparison.diffNettoEndkapital;
+        badge.classList.remove('is-etf', 'is-neutral');
+        if (Math.abs(diff) <= 0.5) {
+          badge.textContent = 'Gleichstand';
+          badge.classList.add('is-neutral');
+        } else {
+          const pctPart =
+            comparison.diffNettoEndkapitalPct !== null
+              ? ` (${comparison.diffNettoEndkapitalPct > 0 ? '+' : ''}${fmtPct(comparison.diffNettoEndkapitalPct)})`
+              : '';
+          badge.textContent = `${fmtSignedEur(diff)}${pctPart}`;
+          if (diff < 0) badge.classList.add('is-etf');
+        }
+      }
     }
 
     function renderSidebarSummaries(res) {

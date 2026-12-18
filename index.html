@@ -2,7 +2,7 @@
 <html lang="de" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Altersvorsorgedepot (2027) vs. Privates ETF-Depot — Modellrechner</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23059669'/%3E%3Cpath d='M7 8v16h18M10 19l5-5 4 4 6-7' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <meta name="description" content="Interaktiver Modellrechner zum Vergleich des deutschen Altersvorsorgedepots (ab 2027) mit einem privaten ETF-Depot inkl. Zulagen, Günstigerprüfung, Teilfreistellung, Inflation und nachgelagerter Besteuerung.">
@@ -24,29 +24,30 @@
           </svg>
         </div>
         <div class="brand-text">
-          <h1>Altersvorsorgedepot vs. ETF-Depot</h1>
+          <h1><span class="hide-xs">Altersvorsorgedepot vs. ETF-Depot</span><span class="show-xs">AV vs. ETF</span></h1>
           <p class="brand-subtitle">Modellrechner zur Reform 2027 · Zulagen, Günstigerprüfung &amp; Entnahmephase</p>
         </div>
       </div>
 
       <div class="header-actions">
-        <button type="button" id="btn-copy-link" class="btn btn-secondary" title="Aktuelles Szenario als URL kopieren">
+        <button type="button" id="btn-copy-link" class="btn btn-secondary" title="Aktuelles Szenario als URL kopieren" aria-label="Szenario-Link kopieren">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
           </svg>
-          <span>Szenario-Link kopieren</span>
+          <span class="hide-xs">Szenario-Link kopieren</span>
+          <span class="show-xs">Link</span>
         </button>
 
-        <button type="button" id="btn-reset" class="btn btn-ghost" title="Alle Eingaben auf Standardwerte zurücksetzen">
+        <button type="button" id="btn-reset" class="btn btn-ghost" title="Alle Eingaben auf Standardwerte zurücksetzen" aria-label="Auf Standardwerte zurücksetzen">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
             <path d="M3 3v5h5"></path>
           </svg>
-          <span>Standardwerte</span>
+          <span class="hide-xs">Standardwerte</span>
         </button>
 
-        <button type="button" id="btn-print" class="btn btn-ghost" title="Ansicht drucken oder als PDF speichern">
+        <button type="button" id="btn-print" class="btn btn-ghost hide-xs" title="Ansicht drucken oder als PDF speichern">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 6 2 18 2 18 9"></polyline>
             <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
@@ -73,7 +74,7 @@
 
   <main class="app-layout">
     <!-- Eingabe-Sidebar -->
-    <aside class="sidebar" aria-label="Eingabe-Parameter">
+    <aside id="sidebar" class="sidebar" aria-label="Eingabe-Parameter">
       <div class="sidebar-toolbar">
         <div>
           <h2 class="sidebar-title">Stellschrauben</h2>
@@ -703,7 +704,7 @@
     </aside>
 
     <!-- Haupt-Dashboard -->
-    <section class="dashboard" aria-label="Ergebnis-Dashboard">
+    <section id="dashboard" class="dashboard" aria-label="Ergebnis-Dashboard">
       <!-- Kontext-Leiste -->
       <div class="status-bar" id="status-bar">
         <div class="status-item">
@@ -899,10 +900,28 @@
     </section>
   </main>
 
+  <div id="mobile-sticky-bar" class="mobile-sticky-bar" aria-label="Schnellübersicht Ergebnis">
+    <div class="mobile-sticky-metrics">
+      <div class="mobile-sticky-row">
+        <span class="mobile-sticky-av"><span class="dot dot-av"></span><strong id="mobile-av-netto">—</strong></span>
+        <span class="mobile-sticky-sep">vs.</span>
+        <span class="mobile-sticky-etf"><span class="dot dot-etf"></span><strong id="mobile-etf-netto">—</strong></span>
+      </div>
+      <div class="mobile-sticky-sub">
+        <span id="mobile-diff-badge" class="mobile-diff-pill">—</span>
+        <span id="mobile-mode-label" class="mobile-mode-note">Real</span>
+      </div>
+    </div>
+    <button type="button" id="btn-mobile-jump" class="mobile-jump-btn" aria-label="Zu den Stellschrauben springen">
+      <span id="mobile-jump-label">Stellschrauben ↓</span>
+    </button>
+  </div>
+
   <div id="info-popover" class="info-popover" role="tooltip" hidden>
     <div class="info-popover-header">
       <strong id="info-popover-title"></strong>
       <span id="info-popover-badge" class="info-popover-badge" hidden></span>
+      <button type="button" id="info-popover-close" class="info-popover-close" aria-label="Hinweis schließen">&times;</button>
     </div>
     <p id="info-popover-body"></p>
     <div id="info-popover-source" class="info-popover-source" hidden></div>
