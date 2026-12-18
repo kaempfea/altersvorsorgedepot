@@ -14,7 +14,7 @@
      1. Standardwerte & reine Berechnungslogik (Pure Functions)
      ========================================================================== */
 
-  const STORAGE_KEY = 'av_depot_rechner_state_v4';
+  const STORAGE_KEY = 'av_depot_rechner_state_v5';
   const THEME_STORAGE_KEY = 'av_depot_rechner_theme_v1';
   const BASISZINS_2026 = 3.2; // BMF-Schreiben v. 13.01.2026 (§ 18 Abs. 4 InvStG)
 
@@ -75,7 +75,7 @@
     // E. Rendite & Inflation
     renditeAnspar: 6.0,
     renditeAuszahlung: 3.0,
-    inflation: 0.0,
+    inflation: 2.6,
     kaufkraftModus: 'nominal', // 'nominal' | 'real'
 
     // F. Rentenphase & nachgelagerte Besteuerung
@@ -958,7 +958,12 @@
     },
     inflation: {
       title: 'Jährliche Inflation',
-      text: 'Durchschnittliche jährliche Preissteigerung (EZB-Zielwert: 2,0 % p.a.). Wirkt sich auf die Berechnung aus, sobald du die Darstellung auf „Real (Kaufkraft heute)“ umschaltest.',
+      badge: 'Destatis Nov. 2026',
+      text: 'Voreingestellt ist die aktuelle deutsche Inflationsrate von 2,6 % (Veränderung des Verbraucherpreisindex im November 2026 gegenüber dem Vorjahresmonat; EZB-Zielwert langfristig: 2,0 %). Wirkt sich auf die Berechnung aus, sobald die Darstellung auf „Real (Kaufkraft heute)“ gestellt wird.',
+      source: {
+        label: 'Statistisches Bundesamt (Destatis), Pressemitteilung Nr. 429 vom 10.12.2026',
+        url: 'https://www.destatis.de/DE/Presse/Pressemitteilungen/2026/12/PD26_429_611.html',
+      },
     },
     kaufkraftModus: {
       title: 'Darstellung (Nominal vs. Real)',
@@ -1230,6 +1235,7 @@
       const titleEl = document.getElementById('info-popover-title');
       const badgeEl = document.getElementById('info-popover-badge');
       const bodyEl = document.getElementById('info-popover-body');
+      const sourceEl = document.getElementById('info-popover-source');
       if (!popover || !titleEl || !badgeEl || !bodyEl) return;
 
       let activeBtn = null;
@@ -1280,6 +1286,18 @@
           badgeEl.hidden = false;
         } else {
           badgeEl.hidden = true;
+        }
+
+        if (sourceEl) {
+          if (info.source && info.source.label) {
+            sourceEl.innerHTML = info.source.url
+              ? `Quelle: <a href="${escapeHtml(info.source.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(info.source.label)} ↗</a>`
+              : `Quelle: ${escapeHtml(info.source.label)}`;
+            sourceEl.hidden = false;
+          } else {
+            sourceEl.textContent = '';
+            sourceEl.hidden = true;
+          }
         }
 
         popover.hidden = false;

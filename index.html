@@ -527,11 +527,12 @@
                   <button type="button" class="info-btn" data-info="inflation" aria-label="Erklärung: Jährliche Inflation">i</button>
                 </div>
                 <div class="number-wrap">
-                  <input type="number" id="inflation" name="inflation" min="0" max="6" step="0.1" value="0.0">
+                  <input type="number" id="inflation" name="inflation" min="0" max="6" step="0.1" value="2.6">
                   <span class="unit">%</span>
                 </div>
               </div>
-              <input type="range" id="inflation_range" data-sync="inflation" min="0" max="6" step="0.1" value="0.0" aria-label="Inflation Slider">
+              <input type="range" id="inflation_range" data-sync="inflation" min="0" max="6" step="0.1" value="2.6" aria-label="Inflation Slider">
+              <p class="field-hint">Standard: 2,6 % p.a. (Deutschland, Nov. 2026 · Destatis)</p>
             </div>
 
             <div class="field">
@@ -877,6 +878,7 @@
       <span id="info-popover-badge" class="info-popover-badge" hidden></span>
     </div>
     <p id="info-popover-body"></p>
+    <div id="info-popover-source" class="info-popover-source" hidden></div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

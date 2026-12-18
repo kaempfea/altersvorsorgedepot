@@ -844,6 +844,29 @@ input[type="range"]:disabled::-moz-range-thumb {
   color: var(--text-secondary);
 }
 
+.info-popover-source {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.info-popover-source[hidden] {
+  display: none;
+}
+
+.info-popover-source a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.info-popover-source a:hover {
+  text-decoration: underline;
+}
+
 @keyframes popover-in {
   from {
     opacity: 0;
