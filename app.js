@@ -1477,7 +1477,7 @@
           etfNetto = Math.max(0, etfBrutto - etfTaxProj);
         }
 
-        const invested = etfFifo.yearlyAccumContrib[yearIdx] || 0;
+        const invested = p.eigenbeitragMonat * 12 * yearIdx;
         timeline.push({
           age,
           phase: age === p.rentenAlter ? 'retirement' : 'accumulation',
@@ -3491,10 +3491,7 @@
       const investedData = res.timeline.map((pt) =>
         pt.invested === null || pt.invested === undefined ? null : Math.round(pt.invested)
       );
-      const investedLabel =
-        res.inputs.vergleichsmodus === 'netto'
-          ? 'Eigene Einzahlungen (netto)'
-          : 'Eigene Einzahlungen';
+      const investedLabel = 'Eigene Einzahlungen';
       const retirementIndex = res.timeline.findIndex((pt) => pt.age === res.inputs.rentenAlter);
 
       const markerConfig = {
