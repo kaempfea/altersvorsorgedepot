@@ -36,7 +36,91 @@ Eine moderne, statische Webanwendung zum direkten Vergleich des geplanten deutsc
 | **E. Rendite & Inflation** | Ansparphase `6,0 % p.a.`, Auszahlungsphase `3,0 % p.a.`, Inflation `2,6 % p.a.` (Destatis Nov. 2026), Standard: **Real / Kaufkraft heute** (direkt im Dashboard umschaltbar) |
 | **F. Rentenphase & bAV** | Grenzsteuersatz im Alter automatisch aus GRV + bAV (nach KV/PV) + AV-Rente nach § 32a EStG (`~28,8 %`, zzgl. ggf. KiSt/Soli), KV/PV AV-Depot `0 %`, GRV `2.400 €/M.` (`100 %` Besteuerung, `11,5 %` KV/PV), bAV `30 €` + `30 €` AG-Zuschuss (`5 %` / `2 %`, inkl. `197,75 €` KV-Freibetrag) |
 
-### Rechenmethodik (Kurzfassung)
+## Die Berechnung einfach erklärt (für Dummies)
+
+Du musst kein Steuerberater sein, um die Zahlen in der App zu verstehen. Hier ist die komplette Rechnung Schritt für Schritt anhand des Standardbeispiels erklärt (**31 Jahre alt, Rente mit 67, Entnahme bis 85, 100.000 € Bruttogehalt in Bayern, 150 €/Monat Sparrate**):
+
+### Die Grundidee in einem Satz
+Du vergleichst **zwei Sparschweine**, in denen exakt derselbe Welt-Aktien-ETF liegt:
+- **Altersvorsorgedepot (AV-Depot):** Der Staat legt **heute** kräftig Geld obendrauf (Zulage + Steuererstattung), dafür hält das Finanzamt **im Alter** bei der Auszahlung die Hand auf.
+- **Privates ETF-Depot:** Heute gibt es **keine Hilfe** vom Staat, dafür zahlst du **im Alter** viel weniger Steuern.
+
+---
+
+### Schritt 1: Was zahlst du wirklich aus eigener Tasche?
+Du überweist jeden Monat **150 €** (`1.800 €/Jahr`) in dein AV-Depot. Jetzt passieren zwei Dinge:
+
+1. **Zulage vom Staat (fließt direkt ins AV-Depot):**
+   - Auf die ersten `360 €` pro Jahr legt der Staat `50 %` drauf = **180 €**.
+   - Auf die restlichen `1.440 €` (bis `1.800 €`) legt er `25 %` drauf = **360 €**.
+   - Zusammen sind das **540 €/Jahr** geschenkt! *(Hast du Kinder, gibt es bis zu `300 €` extra pro Kind, solange Kindergeld fließt. Bist du beim Start unter 25, gibt es einmalig `200 €` Startbonus.)* Die Zulage landet immer am **15. Mai des Folgejahres** in deinem Depot.
+2. **Steuererstattung (kommt zurück auf dein Girokonto):**
+   - Bei der Steuererklärung prüft das Finanzamt automatisch (*Günstigerprüfung*), ob die Steuerersparnis größer ist als deine `540 €` Zulage.
+   - Bei `100.000 €` Gehalt sparst du auf `1.800 € + 540 € = 2.340 €` insgesamt **1.099 €** Steuern (`42 %` Einkommensteuer plus `11,9 %` Soli in der Übergangszone).
+   - Weil du `540 €` schon als Zulage im Depot hast, überweist dir das Finanzamt die Differenz von **559 €/Jahr** zurück aufs Konto.
+
+**Was kostet dich das wirklich?**
+Du zahlst `1.800 €` ein und bekommst `559 €` vom Finanzamt zurück → deine echte Belastung sind nur **`1.241 €/Jahr` bzw. `103,43 €/Monat`**.
+
+> **Warum fließen ins private ETF-Depot im Standardmodus `103,43 €` statt `150 €`?**  
+> Damit der Vergleich fair bleibt! In beiden Varianten gibst du jeden Monat **genau `103,43 €` aus deinem eigenen Geldbeutel** aus. *(Du kannst das im Rechner aber jederzeit auf „Gleiche Sparrate“ umstellen.)*
+
+---
+
+### Schritt 2: 36 Jahre sparen — und was macht die Inflation?
+Ein Euro in 36 Jahren kauft wegen der Preissteigerung (`2,6 %` Inflation/Jahr) viel weniger als ein Euro heute. Deshalb rechnet die App standardmäßig in **heutiger Kaufkraft („Real“)**:
+- Angenommene Börsenrendite: **`6,0 %`** pro Jahr
+- Minus ETF-Gebühren (TER): **`-0,2 %`** → `5,8 %`
+- Minus Inflation (`2,6 %`) → übrig bleiben ca. **`3,12 %` echter Wertzuwachs pro Jahr**
+
+Dadurch fühlen sich alle angezeigten Beträge so an wie heutiges Geld — du weißt sofort, was du dir davon wirklich kaufen kannst.
+
+**Was ist die „Vorabpauschale“ beim privaten ETF?**  
+Bei ETFs, die Gewinne automatisch wieder anlegen (*thesaurierend*), will das Finanzamt manchmal schon während der Sparzeit eine kleine Steuer-Vorauszahlung. Weil jeder Sparer pro Jahr **`1.000 €`** Kapitalerträge steuerfrei hat (*Sparer-Pauschbetrag*, Ehepaare `2.000 €`), frisst dieser Freibetrag die Vorabpauschale in den ersten **24 Sparjahren** komplett auf → im Standardbeispiel kostet sie praktisch **`0,00 %`** Rendite. *(Ist dein Freibetrag schon durch ein Tagesgeldkonto belegt, kannst du den Schalter ausschalten — dann kostet sie ca. `0,17 %` Rendite pro Jahr.)*
+
+**Zwischenstand mit 67 Jahren (vor Steuern):**
+- **AV-Depot:** `64.800 €` eigene Einzahlungen + `19.440 €` Zulagen + Zinseszins = **154.264 € brutto**
+- **Privates ETF-Depot:** `44.681 €` eigene Einzahlungen + Zinseszins = **82.334 € brutto**
+
+---
+
+### Schritt 3: Mit 67 in Rente — jetzt will das Finanzamt seinen Anteil
+Ab 67 werden beide Depots über **18 Jahre** (bis Alter 85) jeden Monat gleichmäßig geleert, während das Restgeld vorsichtiger weiterarbeitet (`3,0 %` vor Inflation ≈ `0,2 %` real).
+
+- **So wird das AV-Depot besteuert (höhere Steuer, aber viel größerer Topf):**
+  - Weil der Staat dich beim Sparen unterstützt hat, musst du im Alter **jeden ausgezahlten Euro** mit deinem persönlichen Renten-Steuersatz versteuern.
+  - Die App schätzt diesen Satz automatisch aus deiner gesetzlichen Rente (`2.400 €`), Betriebsrente und AV-Rente: hier **`28,8 %`** *(bei Kirchensteuer entsprechend mehr)*.
+  - `154.264 €` minus `28,8 %` (`44.428 €` Steuern) = **109.836 € netto** → das sind **518 € netto jeden Monat**!
+  - *Wichtig bei Einmalentnahme (bis 30 %):* Holst du dir mit 67 einen großen Batzen auf einmal heraus, rutschst du in diesem Jahr in eine höhere Steuerstufe (Progression — z. B. `37,6 %` statt `28,4 %`).
+  - *Wichtig bei Einzahlungen über `150 €/Monat` (bis max. `570 €/Monat`):* Dafür gibt es keine Förderung, aber im Alter wird darauf nur der halbe Gewinn besteuert (*Halbeinkünfteverfahren*).
+
+- **So wird das private ETF-Depot besteuert (niedrige Steuer, aber kleinerer Topf):**
+  - Deine eigenen Einzahlungen sind **komplett steuerfrei** — versteuert wird nur der **Gewinn**.
+  - Bei Aktien-ETFs schenkt dir der Staat zusätzlich `30 %` vom Gewinn (*Teilfreistellung*), und jedes Rentenjahr bleiben die ersten **`1.000 €`** Gewinn komplett steuerfrei (*Sparer-Pauschbetrag*, Ehepaare `2.000 €`). Erst auf den Rest fallen `26,375 %` Abgeltungsteuer an.
+  - Die App simuliert jeden einzelnen Rentenmonat exakt nach dem deutschen **FIFO-Prinzip** (*First-In, First-Out*): Verkauft werden immer zuerst die ältesten Anteile, während der Rest steuerstundend weiterarbeitet. Gleichzeitig berücksichtigt der Rechner, dass das Finanzamt in Deutschland auch reine Inflationsgewinne (*Scheingewinne*) besteuert.
+  - Über alle 18 Rentenjahre zahlst du so nur **6.711 €** Steuern (heutiger Gegenwert: `6.612 €`).
+  - `82.334 €` minus `6.612 €` = **75.722 € netto** → das sind **357 € netto jeden Monat**!
+
+---
+
+### Schritt 4: Das Endergebnis auf einen Blick
+
+| | AV-Depot (2027) | Privates ETF-Depot | Unterschied |
+| --- | ---: | ---: | ---: |
+| **Echter Einsatz aus deiner Tasche (36 J.)** | 44.681 € | 44.681 € | 0 € *(identisch!)* |
+| **Geld im Depot mit 67 (vor Steuern)** | 154.264 € | 82.334 € | +71.930 € |
+| **Steuern im Alter (heutiger Gegenwert)** | −44.428 € | −6.612 € | −37.816 € |
+| **Netto-Vermögen (Kaufkraft heute)** | **109.836 €** | **75.722 €** | **+34.114 € (+45,1 %)** |
+| **Monatliche Netto-Zusatzrente (18 J.)** | **518 € / M.** | **357 € / M.** | **+161 € / M.** |
+
+**Wann schneidet das private ETF-Depot trotzdem besser ab?**
+- Wenn dein **Steuersatz im Alter höher** ist als heute (z. B. heute geringes Einkommen ohne Steuererstattung, im Alter sehr hohe Renten/Mieteinnahmen).
+- Wenn dein **AV-Depot-Anbieter hohe Gebühren** verlangt (z. B. `1,5 %` statt `0,2 %` p.a. — probier es einfach mit dem TER-Slider aus!).
+- Wenn du **vor dem Rentenalter flexibel an dein Geld** willst (beim AV-Depot verlierst du bei vorzeitiger Kündigung die Förderung).
+
+---
+
+### Rechenmethodik (Technische Kurzfassung)
 
 1. **Verzinsung & Zeitversatz**: Monatliche nachschüssige Verzinsung (`r / 12`) in Anspar- und Auszahlungsphase; ZfA-Zulagen werden realistisch zum **15. Mai des Folgejahres** gutgeschrieben. Bei `0 %` Rendite wird exakt linear ohne Division durch Null gerechnet.
 2. **Inflation & Nominalprinzip (Scheingewinne)**: Im Modus *Real (Kaufkraft heute)* wird die reale Jahresrendite per Fisher-Gleichung ermittelt:
