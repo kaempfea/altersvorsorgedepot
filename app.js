@@ -2646,6 +2646,7 @@
       renderMobileStickyBar(res);
       renderRetirementInfo(res);
       renderDetailTable(res);
+      renderExplainer(res);
       renderCharts(res);
     }
 
@@ -3171,6 +3172,185 @@
           `;
         })
         .join('');
+    }
+
+    function renderExplainer(res) {
+      const container = document.getElementById('explainer-body');
+      if (!container) return;
+
+      const {
+        inputs: p,
+        horizon,
+        foerderung,
+        rates,
+        av,
+        etf,
+        comparison,
+        vorabpauschaleEstimate,
+      } = res;
+
+      const isReal = rates.isReal;
+      const modeName = isReal ? 'heutiger Kaufkraft (Real)' : 'Nominalwerten (ohne Inflationsabzug)';
+
+      // Schritt 1: Förderung & echter Eigenaufwand
+      let step1Html;
+      if (p.eigenbeitragMonat <= 0) {
+        step1Html = `<p>Aktuell ist dein monatlicher Eigenbeitrag auf <strong>0 €</strong> gestellt — daher fließen in keines der beiden Depots Einzahlungen. Schiebe den Regler in Gruppe C hoch (z. B. auf 150 €), um die Rechnung live mitzuverfolgen.</p>`;
+      } else if (!foerderung.mindestbeitragErfuellt) {
+        step1Html = `<p>Du zahlst <strong>${fmtEur(p.eigenbeitragMonat, 2)}/Monat</strong> (${fmtEur(foerderung.eigenbeitragJahr)}/Jahr) ein. Weil das unter dem gesetzlichen Mindesteigenbeitrag von <strong>120 €/Jahr (10 €/M.)</strong> liegt, gibt es aktuell <strong>keine Zulage</strong> und <strong>keine Steuererstattung</strong>. Erst ab 10 €/Monat startet die staatliche Förderung.</p>`;
+      } else {
+        const kidPart =
+          p.anzahlKinder > 0 && foerderung.kinderzulageEuro > 0
+            ? ` plus <strong>${fmtEur(foerderung.kinderzulageEuro)} Kinderzulage</strong> für ${p.anzahlKinder} ${p.anzahlKinder === 1 ? 'Kind' : 'Kinder'} (für ${horizon.kinderJahreEff} Kindergeld-Jahre)`
+            : '';
+        const bonusPart =
+          foerderung.berufseinsteigerBonusEuro > 0
+            ? ` Im ersten Jahr gibt es wegen Alter unter 25 einmalig <strong>+${fmtEur(foerderung.berufseinsteigerBonusEuro)} Berufseinsteigerbonus</strong> oben drauf.`
+            : '';
+        const refundLine = p.guenstigerpruefungAktiv
+          ? foerderung.steuererstattungJahr > 0.5
+            ? `<li><strong>Steuererstattung (zurück aufs Girokonto):</strong> Das Finanzamt prüft automatisch (<em>Günstigerprüfung</em>), ob du über die Steuererklärung mehr sparst als die Zulage. Auf <strong>${fmtEur(foerderung.sonderausgaben)}</strong> Sonderausgaben ergibt das <strong>${fmtEur(foerderung.foerderungJahr)}</strong> Gesamtvorteil — abzüglich ${fmtEur(foerderung.zulageGesamt)} Zulage bekommst du <strong>${fmtEur(foerderung.steuererstattungJahr)}/Jahr</strong> zurück aufs Konto.</li>`
+            : `<li><strong>Steuererstattung:</strong> Die staatliche Zulage (${fmtEur(foerderung.zulageGesamt)}/Jahr) ist bei deinem Steuersatz bereits günstiger als der Steuerabzug — es bleibt bei der vollen Zulage ohne zusätzliche Erstattung.</li>`
+          : `<li><strong>Steuererstattung:</strong> Die Günstigerprüfung ist aktuell ausgeschaltet (0 € zusätzliche Steuererstattung).</li>`;
+
+        const compareCallout =
+          p.vergleichsmodus === 'netto'
+            ? `<strong>Warum fließen ins private ETF-Depot ${fmtEur(etf.sparrateMonat, 2)}/M. statt ${fmtEur(p.eigenbeitragMonat, 2)}/M.?</strong> Damit der Vergleich fair bleibt! In beiden Varianten gibst du jeden Monat genau <strong>${fmtEur(foerderung.effektiverNettoEinsatzMonat, 2)}</strong> aus deinem eigenen Geldbeutel aus.`
+            : `<strong>Vergleichsmodus „Gleiche Sparrate“:</strong> In beide Depots fließen jeweils volle <strong>${fmtEur(p.eigenbeitragMonat, 2)}/M.</strong> — deine Steuererstattung von ${fmtEur(foerderung.steuererstattungJahr)}/Jahr beim AV-Depot bleibt zusätzlich in deinem Geldbeutel.`;
+
+        step1Html = `
+          <p>Du überweist jeden Monat <strong>${fmtEur(p.eigenbeitragMonat, 2)}</strong> (${fmtEur(foerderung.eigenbeitragJahr)}/Jahr) in dein AV-Depot. Jetzt greift die staatliche Förderung:</p>
+          <ul class="explainer-list">
+            <li><strong>Zulage (fließt direkt ins AV-Depot):</strong> ${fmtEur(foerderung.zulageStufe1Euro)} (Stufe 1: ${p.zulageStufe1} % bis 360 €) + ${fmtEur(foerderung.zulageStufe2Euro)} (Stufe 2: ${p.zulageStufe2} % bis 1.800 €)${kidPart} = <strong>${fmtEur(foerderung.zulageGesamt)}/Jahr</strong>. Die ZfA schreibt sie immer am 15. Mai des Folgejahres gut.${bonusPart}</li>
+            ${refundLine}
+          </ul>
+          <p><strong>Deine echte Belastung:</strong> ${fmtEur(foerderung.eigenbeitragJahr)} minus ${fmtEur(foerderung.steuererstattungJahr)} Erstattung = <strong>${fmtEur(foerderung.effektiverNettoEinsatzMonat, 2)}/Monat</strong>.</p>
+          <div class="explainer-callout">${compareCallout}</div>
+        `;
+      }
+
+      // Schritt 2: Ansparphase & Inflation
+      const avRateText = isReal
+        ? `Von <strong>${fmtPct(p.renditeAnspar)}</strong> Börsenrendite gehen erst ${pct2Formatter.format(p.kostenAv)} % Kosten und dann <strong>${fmtPct(p.inflation)} Inflation</strong> ab — übrig bleiben <strong>${pct2Formatter.format(rates.rAvAnspar * 100)} %</strong> echter Wertzuwachs pro Jahr. Alle angezeigten Beträge entsprechen also <strong>heutiger Kaufkraft</strong>.`
+        : `Du hast <strong>Nominalwerte</strong> gewählt: Die Börsenrendite von <strong>${fmtPct(p.renditeAnspar)}</strong> abzüglich ${pct2Formatter.format(p.kostenAv)} % Kosten ergibt <strong>${pct2Formatter.format(rates.rAvAnspar * 100)} %</strong> pro Jahr (ohne Kaufkraftverlust durch Inflation).`;
+
+      const vorabText =
+        p.steuerDrag <= 0.001
+          ? p.pauschbetragAnsparFrei && vorabpauschaleEstimate && vorabpauschaleEstimate.yearsCoveredByAllowance > 0
+            ? `Dein jährlicher Freibetrag (${fmtEur(p.sparerPauschbetrag)}) deckt die Vorabpauschale beim privaten ETF in den ersten <strong>${vorabpauschaleEstimate.yearsCoveredByAllowance} Jahren</strong> steuerfrei ab — sie kostet dich praktisch <strong>0,00 %</strong> Rendite.`
+            : `Die Vorabpauschale beim privaten ETF liegt aktuell bei <strong>0,00 %/Jahr</strong>.`
+          : `Beim privaten thesaurierenden ETF zieht die jährliche <strong>Vorabpauschale</strong> im Schnitt <strong>${pct2Formatter.format(p.steuerDrag)} %/Jahr</strong> an Zinseszins ab (bereits angerechnet beim Verkauf).`;
+
+      const step2Html = `
+        <p>${avRateText}</p>
+        <p>${vorabText}</p>
+        <ul class="explainer-list">
+          <li><strong>Zwischenstand AV-Depot mit ${p.rentenAlter} Jahren (vor Steuern):</strong> ${fmtEur(av.eigenbeitraegeGesamt)} eigene Einzahlungen + ${fmtEur(av.zulagenGesamt)} Zulagen + Zinseszins = <strong>${fmtEur(av.bruttoEndkapital)} brutto</strong>.</li>
+          <li><strong>Zwischenstand ETF-Depot mit ${p.rentenAlter} Jahren (vor Steuern):</strong> ${fmtEur(etf.einzahlungenGesamt)} Einzahlungen + Zinseszins = <strong>${fmtEur(etf.bruttoEndkapital)} brutto</strong>.</li>
+        </ul>
+      `;
+
+      // Schritt 3: Rentenphase & Steuern
+      const lumpExtra =
+        p.einmalentnahmeProzent > 0
+          ? ` Auf deine gewählte <strong>${p.einmalentnahmeProzent} %-Einmalentnahme</strong> fallen wegen der höheren Steuerprogression <strong>${fmtPct(av.einmalentnahmeSteuerSatz * 100)}</strong> Steuern an (ergibt <strong>${fmtEur(av.einmalentnahmeNetto)} netto</strong> auf einen Schlag).`
+          : '';
+      const unfundedExtra =
+        av.unfundedBruttoEndkapital > 0.5
+          ? ` Für deine ungeförderten Extrabeiträge über 150 €/M. wird nur der Ertrag besteuert (${av.halbeinkuenfteAktiv ? 'zur Hälfte steuerfrei dank Halbeinkünfteverfahren' : 'voll ertragsbesteuert'}).`
+          : '';
+      const scheinExtra =
+        isReal && p.inflation > 0
+          ? ' Gleichzeitig berücksichtigt der Rechner das deutsche Nominalprinzip: Auch reine Inflationsgewinne (<em>Scheingewinne</em>) werden beim Verkauf versteuert.'
+          : '';
+
+      const step3Html = `
+        <p>Ab Alter <strong>${p.rentenAlter}</strong> werden beide Depots über <strong>${horizon.entnahmeJahre} Jahre</strong> (bis ${p.endAlter}) jeden Monat gleichmäßig leer gemacht:</p>
+        <ul class="explainer-list">
+          <li><strong>AV-Depot (höhere Steuer auf den großen Topf):</strong> Weil der Staat beim Sparen geholfen hat, wird jede Auszahlung mit deinem Renten-Abgabensatz von <strong>${fmtPct(av.abgabenSatz * 100)}</strong> belastet (geschätzt aus gesetzlicher Rente + bAV + AV-Rente${p.kirchensteuerPflicht ? ` inkl. ${p.kirchensteuerHeute} % KiSt` : ''}).${unfundedExtra}${lumpExtra} Übrig bleiben <strong>${fmtEur(av.nettoEndkapital)} netto</strong> → <strong>${fmtEur(av.monatsrenteNetto)}/Monat</strong>.</li>
+          <li><strong>Privates ETF-Depot (niedrige Steuer, kleinerer Topf):</strong> Deine eigenen Einzahlungen sind komplett steuerfrei — versteuert wird nur der Gewinn. Davon bleiben <strong>${p.teilfreistellung} %</strong> (Teilfreistellung) sowie jedes Rentenjahr <strong>${fmtEur(p.sparerPauschbetrag)}</strong> (Sparer-Pauschbetrag) steuerfrei; erst auf den Rest fallen ${pct2Formatter.format(p.abgeltungsteuer)} % Abgeltungsteuer an. Verkauft wird monatlich nach dem <strong>FIFO-Prinzip</strong> (älteste Anteile zuerst, der Rest arbeitet steuerstundend weiter).${scheinExtra} Über alle ${horizon.entnahmeJahre} Jahre fallen nur <strong>${fmtEur(etf.steuerGesamtEntnahme)}</strong> Steuern an (heutiger Gegenwert: ${fmtEur(etf.steuerBeiRenteneintritt)}). Übrig bleiben <strong>${fmtEur(etf.nettoEndkapital)} netto</strong> → <strong>${fmtEur(etf.monatsrenteNetto)}/Monat</strong>.</li>
+        </ul>
+      `;
+
+      // Schritt 4: Fazit
+      const diff = comparison.diffNettoEndkapital;
+      const rentDiff = comparison.diffMonatsrenteNetto;
+      let verdictClass = '';
+      let verdictTitle;
+      let verdictBody;
+      if (diff > 0.5) {
+        const pctStr =
+          comparison.diffNettoEndkapitalPct !== null
+            ? ` (+${fmtPct(comparison.diffNettoEndkapitalPct)})`
+            : '';
+        verdictTitle = `Ergebnis in deinem Szenario: AV-Depot liegt um ${fmtEur(diff)}${pctStr} vorn`;
+        verdictBody = `In ${modeName} bringt dir das AV-Depot ${fmtEur(av.nettoEndkapital)} netto statt ${fmtEur(etf.nettoEndkapital)} beim privaten ETF — das sind ${fmtSignedEur(rentDiff)} pro Monat mehr Rente${p.einmalentnahmeProzent > 0 ? ` (zzgl. ${fmtEur(av.einmalentnahmeNetto)} Einmalentnahme)` : ''}.`;
+      } else if (diff < -0.5) {
+        verdictClass = 'is-etf';
+        const pctStr =
+          comparison.diffNettoEndkapitalPct !== null
+            ? ` (${fmtPct(Math.abs(comparison.diffNettoEndkapitalPct))} mehr)`
+            : '';
+        verdictTitle = `Ergebnis in deinem Szenario: Privates ETF-Depot liegt um ${fmtEur(Math.abs(diff))}${pctStr} vorn`;
+        verdictBody = `In ${modeName} bringt dir das private ETF-Depot ${fmtEur(etf.nettoEndkapital)} netto statt ${fmtEur(av.nettoEndkapital)} beim AV-Depot — das sind ${fmtEur(Math.abs(rentDiff))} pro Monat mehr Rente.`;
+      } else {
+        verdictTitle = 'Ergebnis in deinem Szenario: Gleichstand';
+        verdictBody = `Beide Varianten landen bei ${fmtEur(av.nettoEndkapital)} netto (${fmtEur(av.monatsrenteNetto)}/Monat).`;
+      }
+
+      container.innerHTML = `
+        <p class="explainer-intro"><strong>Die Grundidee in einem Satz:</strong> Du vergleichst <strong>zwei Sparschweine</strong>, in denen genau derselbe Aktien-ETF liegt — der Unterschied ist allein, <em>wann</em> der Staat hilft und <em>wann</em> er Steuern nimmt.</p>
+        <div class="explainer-ideas">
+          <div class="explainer-idea idea-av">
+            <strong>AV-Depot (ab 2027)</strong>
+            <p>Heute gibt es kräftig Zuschuss (Zulage + Steuererstattung), dafür zahlst du im Alter auf jede Auszahlung Einkommensteuer.</p>
+          </div>
+          <div class="explainer-idea idea-etf">
+            <strong>Privates ETF-Depot</strong>
+            <p>Heute keine Hilfe vom Staat, dafür zahlst du im Alter viel weniger Steuern — und nur auf den Gewinn, nicht auf dein eingezahltes Geld.</p>
+          </div>
+        </div>
+
+        <div class="explainer-steps">
+          <div class="explainer-step">
+            <span class="explainer-step-num" aria-hidden="true">1</span>
+            <div class="explainer-step-content">
+              <h4>Was zahlst du wirklich aus eigener Tasche?</h4>
+              ${step1Html}
+            </div>
+          </div>
+
+          <div class="explainer-step">
+            <span class="explainer-step-num" aria-hidden="true">2</span>
+            <div class="explainer-step-content">
+              <h4>${horizon.ansparJahre} Jahre sparen — und was macht die Inflation?</h4>
+              ${step2Html}
+            </div>
+          </div>
+
+          <div class="explainer-step">
+            <span class="explainer-step-num" aria-hidden="true">3</span>
+            <div class="explainer-step-content">
+              <h4>Mit ${p.rentenAlter} in Rente — jetzt will das Finanzamt seinen Anteil</h4>
+              ${step3Html}
+            </div>
+          </div>
+        </div>
+
+        <div class="explainer-verdict ${verdictClass}">
+          <strong>${verdictTitle}</strong>
+          <p>${verdictBody}</p>
+        </div>
+
+        <div class="explainer-when">
+          <strong>Wann ist das private ETF-Depot trotzdem besser?</strong>
+          <ul>
+            <li>Wenn dein <strong>Steuersatz im Alter höher</strong> ist als heute (z. B. heute geringes Einkommen ohne Steuererstattung, im Alter hohe Renten/Mieteinnahmen).</li>
+            <li>Wenn ein AV-Depot-Anbieter <strong>hohe laufende Gebühren</strong> verlangt (probier es oben mit dem TER-Regler aus!).</li>
+            <li>Wenn du <strong>vor dem Rentenalter flexibel an dein Geld</strong> willst (bei vorzeitiger Kündigung verlierst du die AV-Förderung).</li>
+          </ul>
+        </div>
+      `;
     }
 
     /* ---------- Chart.js Integration & Offline-Fallback ---------- */

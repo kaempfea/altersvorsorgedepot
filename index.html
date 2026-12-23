@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261223-audit">
+  <link rel="stylesheet" href="styles.css?v=20261223-explainer">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
-  <script src="app.js?v=20261223-audit" defer></script>
+  <script src="app.js?v=20261223-explainer" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -926,6 +926,35 @@
           </table>
         </div>
       </article>
+
+      <!-- 3b. Einfach erklärt (für Dummies, live mit aktuellen Zahlen) -->
+      <details class="card explainer-card" id="explainer-card">
+        <summary class="explainer-summary">
+          <div class="explainer-summary-left">
+            <span class="explainer-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path>
+                <path d="M9 18h6"></path>
+                <path d="M10 22h4"></path>
+              </svg>
+            </span>
+            <div class="explainer-summary-copy">
+              <h3>Wie wird das gerechnet? Einfach erklärt</h3>
+              <p class="card-subtitle">Schritt für Schritt ohne Fachchinesisch — live mit deinen aktuellen Zahlen</p>
+            </div>
+          </div>
+          <span class="explainer-toggle-pill">
+            <span class="explainer-toggle-open">Anzeigen</span>
+            <span class="explainer-toggle-close">Ausblenden</span>
+            <svg class="explainer-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"></path>
+            </svg>
+          </span>
+        </summary>
+        <div class="explainer-body" id="explainer-body">
+          <!-- Dynamisch mit Live-Zahlen befüllt durch app.js -->
+        </div>
+      </details>
 
       <!-- 4. Disclaimer-Box -->
       <aside class="disclaimer" role="note" aria-label="Rechtlicher Hinweis">
