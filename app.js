@@ -1477,6 +1477,7 @@
           etfNetto = Math.max(0, etfBrutto - etfTaxProj);
         }
 
+        const invested = etfFifo.yearlyAccumContrib[yearIdx] || 0;
         timeline.push({
           age,
           phase: age === p.rentenAlter ? 'retirement' : 'accumulation',
@@ -1484,6 +1485,7 @@
           avNetto,
           etfBrutto,
           etfNetto,
+          invested,
         });
       } else {
         const withdrawYearIdx = age - p.rentenAlter - 1;
@@ -1518,6 +1520,7 @@
           avNetto,
           etfBrutto,
           etfNetto,
+          invested: null,
         });
       }
     }
@@ -3485,6 +3488,13 @@
       const etfData = res.timeline.map((pt) =>
         Math.round(chartViewMode === 'brutto' ? pt.etfBrutto : pt.etfNetto)
       );
+      const investedData = res.timeline.map((pt) =>
+        pt.invested === null || pt.invested === undefined ? null : Math.round(pt.invested)
+      );
+      const investedLabel =
+        res.inputs.vergleichsmodus === 'netto'
+          ? 'Eigene Einzahlungen (netto)'
+          : 'Eigene Einzahlungen';
       const retirementIndex = res.timeline.findIndex((pt) => pt.age === res.inputs.rentenAlter);
 
       const markerConfig = {
@@ -3527,6 +3537,18 @@
                 fill: true,
                 tension: 0.2,
               },
+              {
+                label: investedLabel,
+                data: investedData,
+                borderColor: palette.text,
+                backgroundColor: 'transparent',
+                borderWidth: 2,
+                borderDash: [6, 4],
+                pointRadius: 0,
+                pointHoverRadius: 4,
+                fill: false,
+                tension: 0,
+              },
             ],
           },
           options: {
@@ -3552,6 +3574,7 @@
                 borderColor: palette.grid,
                 borderWidth: 1,
                 padding: 10,
+                filter: (item) => item.raw !== null,
                 callbacks: {
                   title: (items) => (items[0] ? `Alter ${items[0].label}` : ''),
                   label: (ctx) => ` ${ctx.dataset.label}: ${fmtEur(ctx.parsed.y)}`,
@@ -3586,6 +3609,9 @@
         timelineChart.data.datasets[1].data = etfData;
         timelineChart.data.datasets[1].borderColor = palette.etf;
         timelineChart.data.datasets[1].backgroundColor = hexToRgba(palette.etf, 0.08);
+        timelineChart.data.datasets[2].label = investedLabel;
+        timelineChart.data.datasets[2].data = investedData;
+        timelineChart.data.datasets[2].borderColor = palette.text;
 
         timelineChart.options.plugins.legend.labels.color = palette.text;
         timelineChart.options.plugins.tooltip.backgroundColor = palette.surface;
