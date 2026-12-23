@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261218-tax2026">
+  <link rel="stylesheet" href="styles.css?v=20261223-audit">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
-  <script src="app.js?v=20261218-tax2026" defer></script>
+  <script src="app.js?v=20261223-audit" defer></script>
 </head>
 <body>
   <header class="app-header">
@@ -300,11 +300,11 @@
                   <button type="button" class="info-btn" data-info="eigenbeitragMonat" aria-label="Erklärung: Monatlicher Eigenbeitrag">i</button>
                 </div>
                 <div class="number-wrap">
-                  <input type="number" id="eigenbeitragMonat" name="eigenbeitragMonat" min="0" max="1000" step="10" value="150">
+                  <input type="number" id="eigenbeitragMonat" name="eigenbeitragMonat" min="0" max="570" step="10" value="150">
                   <span class="unit">€</span>
                 </div>
               </div>
-              <input type="range" id="eigenbeitragMonat_range" data-sync="eigenbeitragMonat" min="0" max="600" step="10" value="150" aria-label="Monatlicher Eigenbeitrag Slider">
+              <input type="range" id="eigenbeitragMonat_range" data-sync="eigenbeitragMonat" min="0" max="570" step="10" value="150" aria-label="Monatlicher Eigenbeitrag Slider">
               <p class="field-hint" id="eigenbeitrag-hint">Max. förderfähiger Eigenbeitrag: 150 €/Monat (1.800 €/Jahr)</p>
               <div class="field-warning-box" id="eigenbeitrag-cap-warning" role="status" hidden>
                 <div class="field-warning-copy">

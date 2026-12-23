@@ -38,15 +38,16 @@ Eine moderne, statische Webanwendung zum direkten Vergleich des geplanten deutsc
 
 ### Rechenmethodik (Kurzfassung)
 
-1. **Verzinsung & Zeitversatz**: Monatliche nachschüssige Verzinsung (`r / 12`) in Anspar- und Auszahlungsphase; ZfA-Zulagen werden realistisch mit 1 Jahr Zeitversatz gutgeschrieben. Bei `0 %` Rendite wird exakt linear ohne Division durch Null gerechnet.
-2. **Inflation**: Im Modus *Real (Kaufkraft heute)* wird die reale Jahresrendite per Fisher-Gleichung ermittelt:
+1. **Verzinsung & Zeitversatz**: Monatliche nachschüssige Verzinsung (`r / 12`) in Anspar- und Auszahlungsphase; ZfA-Zulagen werden realistisch zum **15. Mai des Folgejahres** gutgeschrieben. Bei `0 %` Rendite wird exakt linear ohne Division durch Null gerechnet.
+2. **Inflation & Nominalprinzip (Scheingewinne)**: Im Modus *Real (Kaufkraft heute)* wird die reale Jahresrendite per Fisher-Gleichung ermittelt:
    $$r_{\text{real}} = \frac{1 + r_{\text{nom}}}{1 + i_{\text{Inflation}}} - 1$$
+   Für Kapitalerträge (privates ETF-Depot sowie ungeförderter AV-Überhang `150–570 €/M.`) wird auch im Real-Modus das deutsche **Nominalprinzip (§ 20 Abs. 4 EStG)** abgebildet, sodass nominale Kursgewinne inkl. Inflation (Scheingewinne) korrekt besteuert werden.
 3. **Besteuerung im Alter**:
-   - **AV-Depot**: Nachgelagerte Besteuerung des geförderten Kapitals mit `Grenzsteuersatz im Alter × (1 + KiSt) + ggf. Alters-Soli + KV/PV`. Ungeförderte Überhangbeiträge (`> 150 €/M.`) werden nur auf den Ertrag besteuert (Halbeinkünfteverfahren: `50 %` steuerfrei ab Alter 62 & ≥ 12 J.). Bei einer Einmalentnahme (bis `30 %`) wird die volle Tarifprogression im Auszahlungsjahr (ohne Fünftelregelung) angesetzt.
-   - **Privates ETF-Depot (FIFO & Steuerstundung):** Schrittweise monatliche Entnahmesimulation nach dem deutschen FIFO-Prinzip (§ 20 Abs. 4 Satz 7 EStG): Älteste ETF-Tranchen werden zuerst verkauft, nicht verkaufte Anteile bleiben steuerstundend investiert, und auch neue Gewinne während der Entnahmephase werden nach Teilfreistellung und jährlichem Sparer-Pauschbetrag mit der Abgeltungsteuer versteuert. Das angezeigte Netto-Endkapital entspricht dem Barwert dieser konstanten monatlichen Netto-Entnahmen.
+   - **AV-Depot**: Nachgelagerte Besteuerung des geförderten Kapitals mit `Grenzsteuersatz im Alter × (1 + KiSt) + ggf. Alters-Soli + KV/PV`. Ungeförderte Überhangbeiträge (`> 150 €/M.` bis zur gesetzlichen Grenze `570 €/M.` / `6.840 €/J.`) werden nur auf den nominalen Ertrag besteuert (Halbeinkünfteverfahren: `50 %` steuerfrei ab Alter 62 & ≥ 12 J.). Bei einer Einmalentnahme (bis `30 %`) wird die volle Tarifprogression im Auszahlungsjahr (ohne Fünftelregelung) angesetzt.
+   - **Privates ETF-Depot (FIFO & Steuerstundung):** Schrittweise monatliche Entnahmesimulation nach dem deutschen FIFO-Prinzip (§ 20 Abs. 4 Satz 7 EStG): Älteste ETF-Tranchen werden zuerst verkauft, nicht verkaufte Anteile bleiben steuerstundend investiert, und auch neue Gewinne während der Entnahmephase werden nach Teilfreistellung und jährlichem Sparer-Pauschbetrag mit der Abgeltungsteuer versteuert (ohne doppelten Vorabpauschale-Abzug in der Entnahmephase). Das angezeigte Netto-Endkapital entspricht dem Barwert dieser konstanten monatlichen Netto-Entnahmen.
 4. **Standard-Szenario (`31 → 67 → 85`, `100.000 €` BY Einzel, `150 €/M.`, `6 %/3 %`, Real `2,6 %` Inflation)**:
-   - **AV-Depot**: `150 €/M.` Eigenbeitrag (`103,43 €/M.` effektiv nach `559 €` Steuererstattung/J. inkl. `11,9 %` Grenz-Soli) + `540 €/J.` Grundzulage → **~109.401 € netto** (`515 €/M.` Netto-Zusatzrente, Kaufkraft heute).
-   - **Privates ETF-Depot** (`103,43 €/M.` gleicher Netto-Einsatz, `1.000 €` Sparer-Pauschbetrag frei) → **~79.487 € netto** (`375 €/M.` Netto-Zusatzrente, Kaufkraft heute).
+   - **AV-Depot**: `150 €/M.` Eigenbeitrag (`103,43 €/M.` effektiv nach `559 €` Steuererstattung/J. inkl. `11,9 %` Grenz-Soli) + `540 €/J.` Grundzulage → **~109.836 € netto** (`518 €/M.` Netto-Zusatzrente, Kaufkraft heute).
+   - **Privates ETF-Depot** (`103,43 €/M.` gleicher Netto-Einsatz, `1.000 €` Sparer-Pauschbetrag frei, inkl. Scheingewinnbesteuerung) → **~75.722 € netto** (`357 €/M.` Netto-Zusatzrente, Kaufkraft heute).
 
 ## GitHub Pages aktivieren
 

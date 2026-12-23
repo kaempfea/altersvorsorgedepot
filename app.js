@@ -111,7 +111,7 @@
     grenzsteuerHeute: [0, 45],
     kirchensteuerHeute: [0, 9],
     soliHeute: [0, 5.5],
-    eigenbeitragMonat: [0, 5000],
+    eigenbeitragMonat: [0, 570],
     zulageStufe1: [0, 100],
     zulageStufe2: [0, 100],
     kinderzulageProKind: [0, 1000],
@@ -346,17 +346,18 @@
    * - PV (3,6 % Basis + 0,6 % kinderlos bzw. -0,25 % je weiterem Kind): ab Überschreiten
    *   der Freigrenze von 197,75 €/M. auf den vollen Betrag.
    */
-  function calcBavKvPvMonthly(bavBruttoMonat, anzahlKinder = 0) {
+  function calcBavKvPvMonthly(bavBruttoMonat, anzahlKinder = 0, freibetragMonat = BAV_KV_FREIBETRAG_2026) {
     const brutto = Math.max(0, Number(bavBruttoMonat) || 0);
     if (brutto <= 0) return { kvEuro: 0, pvEuro: 0, totalKvPv: 0 };
     const kinder = Math.max(0, Math.round(Number(anzahlKinder) || 0));
-    const kvBase = Math.max(0, brutto - BAV_KV_FREIBETRAG_2026);
+    const fb = Math.max(0, Number(freibetragMonat) || 0);
+    const kvBase = Math.max(0, brutto - fb);
     const kvEuro = kvBase * BAV_KV_GESAMT_RATE;
 
     let pvRate = 0.036;
     if (kinder === 0) pvRate += 0.006;
     else if (kinder >= 2) pvRate -= Math.min(4, kinder - 1) * 0.0025;
-    const pvEuro = brutto > BAV_KV_FREIBETRAG_2026 ? brutto * pvRate : 0;
+    const pvEuro = brutto > fb ? brutto * pvRate : 0;
 
     return {
       kvEuro,
@@ -367,8 +368,8 @@
 
   /**
    * Berechnet die jährliche AV-Depot-Förderung (Zulagen + exakte Günstigerprüfung nach
-   * § 10a Abs. 2 EStG & § 4 Satz 2 SolzG inkl. Mindesteigenbeitrag 120 €/J., proportionaler
-   * Kinderzulage 1 €/€ max. 300 € und einmaligem 200 € Berufseinsteigerbonus < 25 J.).
+   * § 10a Abs. 2 EStG, § 4 Satz 2 SolzG & § 51a Abs. 2 EStG inkl. Mindesteigenbeitrag 120 €/J.,
+   * proportionaler Kinderzulage 1 €/€ max. 300 € und einmaligem 200 € Berufseinsteigerbonus < 25 J.).
    */
   function calcAvYearlyFoerderung(p, { withChildren = true, includeStarterBonus = false } = {}) {
     const eigenbeitragJahr = Math.max(0, (p.eigenbeitragMonat || 0) * 12);
@@ -409,19 +410,22 @@
         estDelta = sonderausgaben * ((p.grenzsteuerHeute || 0) / 100);
       }
 
+      // § 51a Abs. 2 EStG: Für Soli UND Kirchensteuer wird der Kinderfreibetrag immer abgezogen
+      const est51aBefore = calcTotalESt2026(ghEst.zveSoli, p.veranlagung);
+      const est51aAfter = p.grenzsteuerHeuteAuto
+        ? calcTotalESt2026(Math.max(0, ghEst.zveSoli - sonderausgaben), p.veranlagung)
+        : Math.max(0, est51aBefore - estDelta);
+      const est51aDelta = Math.max(0, est51aBefore - est51aAfter);
+
       if (p.soliAuto) {
-        const estSoliBefore = calcTotalESt2026(ghEst.zveSoli, p.veranlagung);
-        const estSoliAfter = p.grenzsteuerHeuteAuto
-          ? calcTotalESt2026(Math.max(0, ghEst.zveSoli - sonderausgaben), p.veranlagung)
-          : Math.max(0, estSoliBefore - estDelta);
         soliDelta =
-          calcSoliFromEst2026(estSoliBefore, p.veranlagung) -
-          calcSoliFromEst2026(estSoliAfter, p.veranlagung);
+          calcSoliFromEst2026(est51aBefore, p.veranlagung) -
+          calcSoliFromEst2026(est51aAfter, p.veranlagung);
       } else {
         soliDelta = estDelta * ((p.soliHeute || 0) / 100);
       }
 
-      kistDelta = estDelta * ((p.kirchensteuerHeute || 0) / 100);
+      kistDelta = (p.grenzsteuerHeuteAuto ? est51aDelta : estDelta) * ((p.kirchensteuerHeute || 0) / 100);
     }
 
     const steuervorteilGesamt = estDelta + soliDelta + kistDelta;
@@ -457,20 +461,25 @@
 
   /**
    * Simuliert die AV-Depot-Ansparphase monatsgenau mit:
-   *  - Trennung in geförderten Teil (<= 150 €/M. + Zulagen) und ungeförderten Überhang (> 150 €/M.)
+   *  - Gesetzlicher Höchstgrenze 6.840 €/Jahr (570 €/M.) im AV-Mantel
+   *  - Trennung in geförderten Teil (<= 150 €/M. + Zulagen) und ungeförderten Überhang (150–570 €/M.)
+   *  - Nominalprinzip für den ungeförderten Überhang auch im Real-Modus (Scheingewinne)
    *  - Begrenzter Kinderzulagen-Bezugsdauer (`kinderzulageJahre`)
-   *  - Realistischem 1-Jahres-Zeitversatz der ZfA-Zulagengutschrift (Gutschrift im Folgejahr)
+   *  - Realistischer ZfA-Zulagengutschrift zum 15. Mai (Monat 5) des Folgejahres
    *  - Einmaligem 200 € Berufseinsteigerbonus (< 25 J.)
    * Liefert zusätzlich das exakte monatliche ETF-Einzahlungsprofil für faire Netto-Vergleiche.
    */
-  function simulateAvAccumulation(p, rAvAnspar) {
+  function simulateAvAccumulation(p, rAvAnspar, { isReal = false, inflationPct = 0 } = {}) {
     const ansparJahre = Math.max(1, (p.rentenAlter || 67) - (p.aktuellesAlter || 31));
     const ansparMonate = ansparJahre * 12;
     const im = rAvAnspar / 12;
     const g = Math.max(1e-6, 1 + im);
+    const gInf = isReal && inflationPct > 0 ? Math.pow(1 + inflationPct / 100, 1 / 12) : 1;
 
-    const fundedMonthly = Math.min(p.eigenbeitragMonat || 0, 150);
-    const unfundedMonthly = Math.max(0, (p.eigenbeitragMonat || 0) - 150);
+    const maxMonthlyAv = AV_STEUERBEGUENSTIGT_MAX_JAHR / 12;
+    const cappedMonthly = Math.min(Math.max(0, p.eigenbeitragMonat || 0), maxMonthlyAv);
+    const fundedMonthly = Math.min(cappedMonthly, 150);
+    const unfundedMonthly = Math.max(0, cappedMonthly - 150);
     const kinderJahreEff = (p.anzahlKinder || 0) > 0 ? Math.min(ansparJahre, p.kinderzulageJahre || 20) : 0;
 
     // Vorabberechnung der jährlichen Förderwerte (Jahr 1 ggf. mit Bonus, Jahre mit/ohne Kinderzulage)
@@ -489,6 +498,7 @@
 
     let fundedBal = 0;
     let unfundedBal = 0;
+    let unfundedBasisRealAtCur = 0; // Nominale Einzahlungsbasis in Kaufkraft des aktuellen Monats
     let totalZulagen = 0;
     let totalSteuererstattung = 0;
     let totalNettoEinsatz = 0;
@@ -497,41 +507,45 @@
     const yearlyFundedBrutto = [0]; // Index 0 = aktuellesAlter
     const yearlyUnfundedBrutto = [0];
     const yearlyUnfundedContrib = [0];
+    const yearlyUnfundedBasis = [0];
     const etfMonthlyDeposits = new Array(ansparMonate);
 
     for (let y = 0; y < ansparJahre; y++) {
       const f = y === 0 ? foerdY1WithKid : y < kinderJahreEff ? foerdWithKid : foerdNoKid;
       const etfRateThisYear =
-        p.vergleichsmodus === 'netto' ? f.effektiverNettoEinsatzMonat : p.eigenbeitragMonat || 0;
+        p.vergleichsmodus === 'netto' ? f.effektiverNettoEinsatzMonat : cappedMonthly;
 
       for (let m = 0; m < 12; m++) {
         fundedBal = fundedBal * g + fundedMonthly;
         unfundedBal = unfundedBal * g + unfundedMonthly;
+        unfundedBasisRealAtCur = unfundedBasisRealAtCur / gInf + unfundedMonthly;
         etfMonthlyDeposits[y * 12 + m] = etfRateThisYear;
+
+        // Regulärer ZfA-Auszahlungstermin: 15. Mai (Monat 5, Index 4) des Folgejahres
+        if (m === 4 && pendingZulage > 0) {
+          fundedBal += pendingZulage;
+          pendingZulage = 0;
+        }
       }
 
-      // Vorjahres-Zulage wird im Folgejahr gutgeschrieben (realistischer ZfA-Zeitversatz)
-      if (pendingZulage > 0) {
-        fundedBal += pendingZulage;
-      }
       pendingZulage = f.zulageGesamt;
-
       totalZulagen += f.zulageGesamt;
       totalSteuererstattung += f.steuererstattungJahr;
       totalNettoEinsatz += f.effektiverNettoEinsatzMonat * 12;
 
-      // Im letzten Ansparjahr ausstehende Abschlusszulage zum Renteneintritt verbuchen
+      // Abschlusszulage des letzten Beitragsjahres (fließt im Mai nach Renteneintritt -> 5 M. abgezinst)
       if (y === ansparJahre - 1 && pendingZulage > 0) {
-        fundedBal += pendingZulage;
+        fundedBal += pendingZulage / Math.pow(g, 5);
         pendingZulage = 0;
       }
 
       yearlyFundedBrutto.push(fundedBal);
       yearlyUnfundedBrutto.push(unfundedBal);
       yearlyUnfundedContrib.push(unfundedMonthly * 12 * (y + 1));
+      yearlyUnfundedBasis.push(unfundedBasisRealAtCur);
     }
 
-    const totalEigenbeitraege = (p.eigenbeitragMonat || 0) * ansparMonate;
+    const totalEigenbeitraege = cappedMonthly * ansparMonate;
     const totalFundedContrib = fundedMonthly * ansparMonate;
     const totalUnfundedContrib = unfundedMonthly * ansparMonate;
 
@@ -548,12 +562,14 @@
       totalEigenbeitraege,
       totalFundedContrib,
       totalUnfundedContrib,
+      totalUnfundedBasisAtRetirement: unfundedBasisRealAtCur,
       totalZulagen,
       totalSteuererstattung,
       totalNettoEinsatz,
       yearlyFundedBrutto,
       yearlyUnfundedBrutto,
       yearlyUnfundedContrib,
+      yearlyUnfundedBasis,
       etfMonthlyDeposits,
     };
   }
@@ -583,10 +599,13 @@
       (bavMonatsrenteBruttoReal - bavKvPvReal.totalKvPv) * 12
     );
 
-    // Reales AV-Depot-Endkapital (mit 1-Jahres-Zulagenversatz & gefördert/ungefördert-Trennung)
+    // Reales AV-Depot-Endkapital (mit 15.-Mai-Zulagenversatz & Nominalprinzip für Überhang)
     const rAvAnsparReal = toRealRate(((p.renditeAnspar || 0) - (p.kostenAv || 0)) / 100, inflation);
     const rAvAuszahlungReal = toRealRate(((p.renditeAuszahlung || 0) - (p.kostenAv || 0)) / 100, inflation);
-    const avSimReal = simulateAvAccumulation(p, rAvAnsparReal);
+    const avSimReal = simulateAvAccumulation(p, rAvAnsparReal, {
+      isReal: true,
+      inflationPct: inflation,
+    });
 
     const lumpFrac = clamp(p.einmalentnahmeProzent || 0, 0, 30) / 100;
     const halbeinkuenfte = ansparJahre >= 12 && (p.rentenAlter || 67) >= 62;
@@ -594,7 +613,7 @@
       avSimReal.unfundedBruttoEndkapital > 0
         ? Math.max(
             0,
-            (avSimReal.unfundedBruttoEndkapital - avSimReal.totalUnfundedContrib) /
+            (avSimReal.unfundedBruttoEndkapital - avSimReal.totalUnfundedBasisAtRetirement) /
               avSimReal.unfundedBruttoEndkapital
           )
         : 0;
@@ -669,7 +688,8 @@
   /**
    * Berechnet den effektiven jährlichen Rendite-Drag (in % p.a.) der Vorabpauschale
    * für einen thesaurierenden Aktien-ETF nach §§ 18, 19 Abs. 1 InvStG (BMF-Basiszins 2026: 3,20 %).
-   * Berücksichtigt die volle Anrechnung bereits versteuerter Vorabpauschalen beim Verkauf
+   * Berücksichtigt die volle Anrechnung aller festgestellten Vorabpauschalen beim Verkauf
+   * (§ 19 Abs. 1 Satz 3 InvStG, auch soweit durch Sparer-Pauschbetrag steuerfrei gestellt)
    * sowie optional den jährlichen Sparer-Pauschbetrag während der Ansparphase (§ 20 Abs. 9 EStG).
    */
   function estimateVorabpauschaleDrag({
@@ -731,11 +751,12 @@
         yearsCoveredByAllowance++;
       }
 
-      // Bei Zahlung von Vorabpauschalen-Steuer: Liquiditätsabfluss + Anrechnung beim Verkauf (§ 19 InvStG)
-      if (balance > 0 && vorabTax > 0) {
-        const sellFrac = Math.min(1, vorabTax / balance);
+      // § 19 Abs. 1 Satz 3 InvStG: Jede festgestellte Vorabpauschale mindert den späteren Veräußerungsgewinn
+      // (auch soweit sie durch den Sparer-Pauschbetrag steuerfrei blieb)
+      if (balance > 0) {
+        const sellFrac = vorabTax > 0 ? Math.min(1, vorabTax / balance) : 0;
         balance -= vorabTax;
-        vorabCredit = (vorabCredit + taxableVorab / tfsFactor) * (1 - sellFrac);
+        vorabCredit = (vorabCredit + vorab) * (1 - sellFrac);
         costBasis *= 1 - sellFrac;
       }
     }
@@ -1002,6 +1023,9 @@
    *  - Älteste Anteilstranchen werden zuerst verkauft (höherer Gewinnanteil zu Rentenbeginn).
    *  - Nicht verkaufte Anteile bleiben voll investiert (Steuerstundungseffekt).
    *  - Auch während der Entnahmephase entstehende Gewinne werden beim Verkauf versteuert.
+   *  - Im Real-Modus wird das deutsche Nominalprinzip (Scheingewinnbesteuerung) abgebildet:
+   *    Der steuerpflichtige Gewinnanteil bemisst sich am nominalen Kurszuwachs (inkl. Inflation),
+   *    während Auszahlungen und Barwerte in heutiger Kaufkraft ausgewiesen werden.
    *  - Der Sparer-Pauschbetrag wird exakt jahrweise (ohne Rücktrag ungenutzter Reste) angerechnet.
    * Ermittelt per Bisektion die konstante monatliche Netto-Zusatzrente bis Kapital = 0 €.
    */
@@ -1015,6 +1039,8 @@
     teilfreistellungPct = 30,
     abgeltungsteuerPct = 26.375,
     sparerPauschbetragJahr = 1000,
+    inflationPct = 0,
+    isReal = false,
   } = {}) {
     const ansparJahre = Math.max(0, Math.round(ansparMonate / 12));
     const entnahmeJahre = Math.max(0, Math.round(entnahmeMonate / 12));
@@ -1040,24 +1066,30 @@
 
     const gAnspar = Math.max(1e-6, 1 + rAnspar / 12);
     const gAuszahlung = Math.max(1e-6, 1 + rAuszahlung / 12);
+    const gInf = isReal && inflationPct > 0 ? Math.pow(1 + inflationPct / 100, 1 / 12) : 1;
     const tfsFactor = clamp(1 - teilfreistellungPct / 100, 0, 1);
     const abgRate = clamp(abgeltungsteuerPct / 100, 0, 0.99);
     const pauschbetrag = Math.max(0, sparerPauschbetragJahr || 0);
 
     // Monatliche ETF-Tranchen (nachschüssig, ältester Kauf zuerst -> Index 0)
+    // Jede Tranche speichert neben dem realen Kaufkurs auch den Preisindex cpi (für Scheingewinne)
     const baseLots = [];
     const yearlyAccumBrutto = [0];
     const yearlyAccumContrib = [0];
     let price = 1;
+    let cpi = 1;
     let totalShares = 0;
     let cumContrib = 0;
 
     for (let m = 0; m < ansparMonate; m++) {
-      if (m > 0) price *= gAnspar;
+      if (m > 0) {
+        price *= gAnspar;
+        cpi *= gInf;
+      }
       const dep = hasSchedule ? Math.max(0, Number(monthlyDeposits[m]) || 0) : Math.max(0, sparrateMonat);
       if (dep > 0) {
         const sh = dep / price;
-        baseLots.push({ shares: sh, costPerShare: price });
+        baseLots.push({ shares: sh, costPerShare: price, cpi });
         totalShares += sh;
         cumContrib += dep;
       }
@@ -1067,16 +1099,22 @@
       }
     }
     const retPrice = price;
+    const retCpi = cpi;
     const bruttoEndkapital = totalShares * retPrice;
 
     function runWithdrawal(targetNet, recordYearly) {
       const lots = new Array(baseLots.length);
       for (let m = 0; m < baseLots.length; m++) {
-        lots[m] = { shares: baseLots[m].shares, costPerShare: baseLots[m].costPerShare };
+        lots[m] = {
+          shares: baseLots[m].shares,
+          costPerShare: baseLots[m].costPerShare,
+          cpi: baseLots[m].cpi,
+        };
       }
 
       let head = 0;
       let curPrice = retPrice;
+      let curCpi = retCpi;
       let remFreibetrag = pauschbetrag;
       let totalTax = 0;
       let totalUsedFreibetrag = 0;
@@ -1088,6 +1126,7 @@
           remFreibetrag = pauschbetrag;
         }
         curPrice *= gAuszahlung;
+        curCpi *= gInf;
 
         let needNet = targetNet;
         while (needNet > 1e-9 && head < lots.length) {
@@ -1098,7 +1137,9 @@
             continue;
           }
 
-          const gainFrac = Math.max(0, (curPrice - lot.costPerShare) / curPrice);
+          // Nominalprinzip (§ 20 Abs. 4 EStG): Anschaffungskosten sind nominal fixiert
+          const nomCostRatio = (lot.costPerShare * lot.cpi) / (curPrice * curCpi);
+          const gainFrac = Math.max(0, 1 - nomCostRatio);
           const taxableFrac = gainFrac * tfsFactor;
           const lotTaxable = lotVal * taxableFrac;
           const usedFreeFull = Math.min(remFreibetrag, lotTaxable);
@@ -1234,12 +1275,13 @@
     const grenzsteuerAlterEstimate = estimateGrenzsteuerAlter2026(p);
 
     // 2. Effektive Nettorenditen (nominal & ggf. real über Fisher-Gleichung)
+    // Hinweis: Vorabpauschale-Drag wirkt nur in der Ansparphase; in der Entnahme greift direkt FIFO.
     const isReal = p.kaufkraftModus === 'real';
 
     const rAvAnsparNom = (p.renditeAnspar - p.kostenAv) / 100;
     const rAvAuszahlungNom = (p.renditeAuszahlung - p.kostenAv) / 100;
     const rEtfAnsparNom = (p.renditeAnspar - p.kostenEtf - p.steuerDrag) / 100;
-    const rEtfAuszahlungNom = (p.renditeAuszahlung - p.kostenEtf - p.steuerDrag) / 100;
+    const rEtfAuszahlungNom = (p.renditeAuszahlung - p.kostenEtf) / 100;
     const rBavAnsparNom = p.bavRenditeAnspar / 100;
     const rBavAuszahlungNom = p.bavRenditeAuszahlung / 100;
 
@@ -1250,8 +1292,11 @@
     const rBavAnspar = isReal ? toRealRate(rBavAnsparNom, p.inflation) : rBavAnsparNom;
     const rBavAuszahlung = isReal ? toRealRate(rBavAuszahlungNom, p.inflation) : rBavAuszahlungNom;
 
-    // 3. AV-Depot Ansparphase (120 € Mindestbeitrag, Kinderzulagen-Dauer, 1-J. ZfA-Versatz, Starterbonus, Überhang)
-    const avAccum = simulateAvAccumulation(p, rAvAnspar);
+    // 3. AV-Depot Ansparphase (120 € Mindestbeitrag, Kinderzulagen-Dauer, 15.-Mai-ZfA-Versatz, Starterbonus, Überhang)
+    const avAccum = simulateAvAccumulation(p, rAvAnspar, {
+      isReal,
+      inflationPct: p.inflation,
+    });
     const foerdRef = avAccum.foerdSteady;
     const eigenbeitragJahr = foerdRef.eigenbeitragJahr;
     const zulageStufe1Euro = foerdRef.zulageStufe1Euro;
@@ -1283,10 +1328,12 @@
     const avEStKistSatz = clamp((p.grenzsteuerAlter / 100) * kistAlterFaktor + soliAlterRate, 0, 1);
     const avAbgabenSatz = clamp(avEStKistSatz + p.kvpvAvDepot / 100, 0, 1);
 
-    // Ungeförderter Überhang (> 150 €/M.): nur Ertragsbesteuerung (Halbeinkünfte 50 % ab 62 J. & >= 12 J.)
+    // Ungeförderter Überhang (> 150 €/M., bis 570 €/M.): nur Ertragsbesteuerung inkl. Nominalprinzip
+    // (Halbeinkünfteverfahren 50 % ab 62 J. & >= 12 J. Laufzeit)
     const halbeinkuenfteAktiv = ansparJahre >= 12 && p.rentenAlter >= 62;
-    const avUnfundedGewinn = Math.max(0, avUnfundedBrutto - avAccum.totalUnfundedContrib);
-    const avUnfundedGewinnRatio = avUnfundedBrutto > 0 ? avUnfundedGewinn / avUnfundedBrutto : 0;
+    const avUnfundedTaxableGain = Math.max(0, avUnfundedBrutto - avAccum.totalUnfundedBasisAtRetirement);
+    const avUnfundedGewinnRatio =
+      avUnfundedBrutto > 0 ? avUnfundedTaxableGain / avUnfundedBrutto : 0;
     const avUnfundedSteuerSatzAufKapital =
       avUnfundedGewinnRatio * (halbeinkuenfteAktiv ? 0.5 : 1.0) * avEStKistSatz;
 
@@ -1326,7 +1373,7 @@
     const avMonatsrenteNetto = annuityMonthly(avRestkapitalNetto, rAvAuszahlung, entnahmeMonate);
     const avGesamtAuszahlungNetto = avEinmalentnahmeNetto + avMonatsrenteNetto * entnahmeMonate;
 
-    // 4b. Privates ETF-Depot Berechnung (schrittweise FIFO-Entnahmesimulation inkl. Steuerstundung)
+    // 4b. Privates ETF-Depot Berechnung (FIFO + Steuerstundung + Nominalprinzip im Real-Modus)
     const etfSparrateMonat =
       p.vergleichsmodus === 'netto' ? effektiverNettoEinsatzMonat : p.eigenbeitragMonat;
     const etfEinzahlungenGesamt = avAccum.etfMonthlyDeposits.reduce((acc, v) => acc + v, 0);
@@ -1340,6 +1387,8 @@
       teilfreistellungPct: p.teilfreistellung,
       abgeltungsteuerPct: p.abgeltungsteuer,
       sparerPauschbetragJahr: p.sparerPauschbetrag,
+      inflationPct: p.inflation,
+      isReal,
     });
 
     const etfBruttoEndkapital = etfFifo.bruttoEndkapital;
@@ -1367,10 +1416,14 @@
     const diffMonatsrenteNetto = avMonatsrenteNetto - etfMonatsrenteNetto;
 
     // 4d. bAV & Gesamtüberblick im Alter (nachrichtlich inkl. KV/PV-Freibetrag § 226 Abs. 2 SGB V & KiSt)
+    // Im Nominal-Modus wird der KV/PV-Freibetrag konsistent zur Inflation mitgeführt
     const bavMonatsbeitrag = p.bavEigenbeitrag + p.bavAgZuschuss;
     const bavBruttoEndkapital = futureValueMonthly(bavMonatsbeitrag, rBavAnspar, ansparMonate);
     const bavMonatsrenteBrutto = annuityMonthly(bavBruttoEndkapital, rBavAuszahlung, entnahmeMonate);
-    const bavKvPv = calcBavKvPvMonthly(bavMonatsrenteBrutto, p.anzahlKinder);
+    const bavFreibetragEff = isReal
+      ? BAV_KV_FREIBETRAG_2026
+      : BAV_KV_FREIBETRAG_2026 * Math.pow(1 + p.inflation / 100, ansparJahre);
+    const bavKvPv = calcBavKvPvMonthly(bavMonatsrenteBrutto, p.anzahlKinder, bavFreibetragEff);
     const bavSteuerpflichtigMonat = Math.max(0, bavMonatsrenteBrutto - bavKvPv.totalKvPv);
     const bavMonatsrenteNetto = Math.max(0, bavSteuerpflichtigMonat * (1 - avEStKistSatz));
 
@@ -1380,8 +1433,12 @@
       p.gesetzlicheRenteBrutto * (p.besteuerungsanteilRente / 100) -
         p.gesetzlicheRenteBrutto * (p.kvpvRente / 100)
     );
-    const zvEAlterMonat = grvSteuerpflichtigNachKvPvMonat + bavSteuerpflichtigMonat;
-    const zvEAlterJahr = zvEAlterMonat * 12;
+    const pauschalenAlterJahr = (p.veranlagung === 'zusammen' ? 2 : 1) * (102 + 36);
+    const zvEAlterJahr = Math.max(
+      0,
+      (grvSteuerpflichtigNachKvPvMonat + bavSteuerpflichtigMonat) * 12 - pauschalenAlterJahr
+    );
+    const zvEAlterMonat = zvEAlterJahr / 12;
 
     // 5. Jährliche Zeitreihe über Anspar- und Entnahmephase
     const etfEffGainTaxFactor = etfGewinn > 0 ? etfSteuerBeiRenteneintritt / etfGewinn : 0;
@@ -1394,14 +1451,14 @@
         const yearIdx = age - p.aktuellesAlter;
         const avFundedY = avAccum.yearlyFundedBrutto[yearIdx] || 0;
         const avUnfundedY = avAccum.yearlyUnfundedBrutto[yearIdx] || 0;
-        const avUnfundedContribY = avAccum.yearlyUnfundedContrib[yearIdx] || 0;
+        const avUnfundedBasisY = avAccum.yearlyUnfundedBasis[yearIdx] || 0;
         const avBrutto = avFundedY + avUnfundedY;
 
         let avNetto;
         if (age === p.rentenAlter) {
           avNetto = avNettoEndkapital;
         } else {
-          const unfGainY = Math.max(0, avUnfundedY - avUnfundedContribY);
+          const unfGainY = Math.max(0, avUnfundedY - avUnfundedBasisY);
           const unfTaxY = unfGainY * (halbeinkuenfteAktiv ? 0.5 : 1.0) * avEStKistSatz;
           avNetto = Math.max(0, avFundedY * (1 - avAbgabenSatz) + (avUnfundedY - unfTaxY));
         }
@@ -2977,12 +3034,13 @@
       if (foerderung.berufseinsteigerBonusEuro > 0) {
         zulageParts.push('inkl. 200 € Bonus < 25 J.');
       }
-      zulageParts.push('1 J. ZfA-Versatz');
+      zulageParts.push('ZfA-Gutschrift 15. Mai Folgej.');
 
+      const nominalTaxHint = p.kaufkraftModus === 'real' && p.inflation > 0 ? ', inkl. Scheingewinnsteuer' : '';
       const avTaxSub =
         av.unfundedBruttoEndkapital > 0.5
-          ? `AV: ${fmtPct(av.abgabenSatz * 100)} gefördert + ${av.halbeinkuenfteAktiv ? 'Halbeinkünfte (50 %)' : 'Ertragssteuer'} (${fmtPct(av.effektiverSteuerSatzGesamt * 100)} eff.) · ETF: FIFO-Barwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)})`
-          : `AV: ${fmtPct(av.abgabenSatz * 100)} (ESt${p.kirchensteuerPflicht ? '+KiSt' : ''}${p.kvpvAvDepot > 0 ? '+KV/PV' : ''}) · ETF: FIFO-Barwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)} über ${horizon.entnahmeJahre} J.)`;
+          ? `AV: ${fmtPct(av.abgabenSatz * 100)} gefördert + ${av.halbeinkuenfteAktiv ? 'Halbeinkünfte (50 %)' : 'Ertragssteuer'} (${fmtPct(av.effektiverSteuerSatzGesamt * 100)} eff.) · ETF: FIFO-Barwert (${fmtEur(etf.steuerGesamtEntnahme)}${nominalTaxHint})`
+          : `AV: ${fmtPct(av.abgabenSatz * 100)} (ESt${p.kirchensteuerPflicht ? '+KiSt' : ''}${p.kvpvAvDepot > 0 ? '+KV/PV' : ''}) · ETF: FIFO-Barwert (gesamt ${fmtEur(etf.steuerGesamtEntnahme)} über ${horizon.entnahmeJahre} J.${nominalTaxHint})`;
 
       const lumpSub =
         p.einmalentnahmeProzent > 0
